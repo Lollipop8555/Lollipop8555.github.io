@@ -93,5 +93,10 @@
         "name": "雷霆战机",
         "url": "https://looly.top/RaidenRoguelike/",
         "emoji": "✈️"
+    },
+    "StarInvasion": {
+        "name": "星际侵略",
+        "url": "https://looly.top/StarInvasion/",
+        "emoji": "🪐"
     }
 }
