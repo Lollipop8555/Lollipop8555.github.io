@@ -103,5 +103,10 @@
         "name": "国际象棋",
         "url": "https://looly.top/Chess/",
         "emoji": "♟"
+    },
+    "Gomoku": {
+        "name": "五子棋",
+        "url": "https://looly.top/Gomoku/",
+        "emoji": "⚫"
     }
 }
