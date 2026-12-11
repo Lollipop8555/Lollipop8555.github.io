@@ -98,5 +98,10 @@
         "name": "星际侵略",
         "url": "https://looly.top/StarInvasion/",
         "emoji": "🪐"
+    },
+    "Chess": {
+        "name": "国际象棋",
+        "url": "https://looly.top/Chess/",
+        "emoji": "♟"
     }
 }
