@@ -108,5 +108,10 @@
         "name": "五子棋",
         "url": "https://looly.top/Gomoku/",
         "emoji": "⚫"
+    },
+    "Chess3D": {
+        "name": "国际象棋 3D",
+        "url": "https://looly.top/Chess3D/",
+        "emoji": "♟"
     }
 }
