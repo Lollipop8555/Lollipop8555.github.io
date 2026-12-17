@@ -60,7 +60,7 @@
         "emoji": "🎡"
     },
     "Vellum": {
-        "name": "编辑器",
+        "name": "文档编辑器",
         "url": "https://looly.top/Vellum/",
         "emoji": "👨‍💻"
     },
@@ -75,7 +75,7 @@
         "emoji": "🚩"
     },
     "Sticky": {
-        "name": "便签",
+        "name": "便签墙",
         "url": "https://looly.top/Sticky/",
         "emoji": "📝"
     },
@@ -113,5 +113,10 @@
         "name": "国际象棋 3D",
         "url": "https://looly.top/Chess3D/",
         "emoji": "♟"
+    },
+    "AstroSprint": {
+        "name": "星际狂飙",
+        "url": "https://looly.top/AstroSprint/",
+        "emoji": "✈️"
     }
 }
