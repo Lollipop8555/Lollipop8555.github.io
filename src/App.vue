@@ -1,32 +1,24 @@
 <script setup>
-import BackgroundFX from './components/BackgroundFX.vue'
-import NavBar from './components/NavBar.vue'
-import AppGrid from './components/AppGrid.vue'
+import { ref } from 'vue'
+import CornerControls from './components/CornerControls.vue'
+import CanvasBoard from './components/CanvasBoard.vue'
 import { useTitleFace } from './composables/useTitleFace.js'
 
 // 标签页标题在品牌名与颜文字之间轮播
 useTitleFace()
+
+const boardRef = ref(null)
+
+function handleFitView() {
+  boardRef.value?.fitAll()
+}
+
+function handleResetLayout() {
+  boardRef.value?.resetLayout()
+}
 </script>
 
 <template>
-  <BackgroundFX />
-  <NavBar />
-  <main class="main">
-    <AppGrid />
-  </main>
+  <CanvasBoard ref="boardRef" />
+  <CornerControls @fit-view="handleFitView" @reset-layout="handleResetLayout" />
 </template>
-
-<style scoped>
-.main {
-  position: relative;
-  z-index: var(--z-content);
-  /* 顶部让开固定顶栏；底部留白，最后一张牌能完整收尾 */
-  padding-block: 112px 72px;
-}
-
-@media (min-width: 720px) {
-  .main {
-    padding-block: 136px 96px;
-  }
-}
-</style>

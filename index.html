@@ -3,18 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0b14" />
+    <meta name="theme-color" content="#04070a" />
     <meta name="description" content="(oo)y Lollipop" />
     <meta name="keywords" content="Lollipop, (oo)y, (OO)T, \^^/Y, (--)y" />
     <meta name="author" content="Lollipop" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Lollipop" />
 
     <!-- Open Graph：分享预览只留一个颜文字，不写自我评价 -->
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Lollipop · Home" />
     <meta property="og:description" content="(oo)y" />
 
-    <!-- 预加载字体（系统字体，无需联网） -->
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
+    <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%apple-touch-icon.png" />
 
     <!-- 主题预应用，避免闪烁 -->
     <script>
@@ -24,6 +29,8 @@
           var prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
           var theme = stored || (prefersLight ? 'light' : 'dark');
           document.documentElement.dataset.theme = theme;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'light' ? '#f1ecde' : '#04070a');
         } catch (e) {}
       })();
     </script>

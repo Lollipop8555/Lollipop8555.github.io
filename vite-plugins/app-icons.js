@@ -3,21 +3,21 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 
 /**
- * 编译期图标解析插件
+ * 编译期应用图标解析插件
  * ─────────────────────────────────────────────────────────────
- * `apps.json` 是「源数据」，只读不写。这个插件在构建/开发启动时：
+ * 每次构建（包括 GitHub Actions）按以下顺序解析 apps.json 中每个站点的图标：
  *
- *   1. 读取 apps.json，拿到每个条目的 url
- *   2. 抓取该页面的 HTML，按优先级找出它自己声明的图标：
- *        <link rel="apple-touch-icon"> > <link rel="icon"> > /favicon.ico
- *   3. 把图标下载到内存，用内容哈希做文件名（同图同文件，天然去重）
- *   4. 通过虚拟模块 `virtual:app-icons` 把 { id: dataURI } 交给应用代码
+ *   1. Web App Manifest 中 purpose 包含 maskable 的图标
+ *   2. <link rel="apple-touch-icon">（平台会对其做遮罩裁切，按 maskable 处理）
+ *   3. Web App Manifest 中的普通图标
+ *   4. <link rel="icon">
+ *   5. 站点根路径的 /favicon.ico
  *
- * 这一步不做任何网络请求失败就报错的处理：
- * 站点不可达、没有图标、图标不是常见图片格式 —— 一律跳过，
- * 由 UI 侧降级为 apps.json 里的 emoji。
+ * 找到的第一个可下载图片会成为应用徽章图标；全部失败时不中断构建，
+ * 由前端降级为 apps.json 中的 emoji 或名称首字。
  *
- * 缓存落在 node_modules/.cache/app-icons/，避免每次冷启动都重新抓一遍。
+ * 小图以内联 data URI 进入打包产物，大图写入带内容哈希的缓存文件后再由
+ * Vite 输出为带哈希的静态资源，因此部署产物不依赖任何本地预生成步骤。
  */
 
 const VIRTUAL_ID = 'virtual:app-icons'
@@ -25,7 +25,6 @@ const RESOLVED_ID = '\0' + VIRTUAL_ID
 
 const CACHE_DIR = path.resolve('node_modules/.cache/app-icons')
 
-/** 常见图片扩展名 → MIME。按 content-type 判断更准，这里是兜底 */
 const EXT_MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -36,128 +35,280 @@ const EXT_MIME = {
   '.gif': 'image/gif'
 }
 
-/**
- * 内联进 JS 的体积上限，故意设得很小。
- * 图标是「可以长期缓存、不该阻塞首屏脚本」的资源：
- * 之前设 12KB 时，两张 8–12KB 的 apple-touch-icon 被塞进主 chunk，
- * JS 从 9KB 涨到 35KB，gzip 后也翻了几倍，这是不划算的。
- * 现在只有极小的内联 SVG 才进 JS，其余走 Vite 资源管线（带内容 hash、可缓存）。
- */
+/** 只有极小图标才内联进 JS，避免图标把首屏脚本撑大。 */
 const MAX_INLINE_BYTES = 2 * 1024
-
-const FETCH_TIMEOUT = 8000
+const FETCH_TIMEOUT = 12000
+const FALLBACK_TIMEOUT = 5000
+const MAX_CANDIDATES = 6
+const CONCURRENCY = 8
 
 function hash(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12)
 }
 
-async function fetchWithTimeout(url, opts = {}) {
+async function fetchWithTimeout(url, opts = {}, timeout = FETCH_TIMEOUT, mode = 'buffer') {
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT)
+  const timer = setTimeout(() => ctrl.abort(), timeout)
   try {
-    return await fetch(url, {
+    const res = await fetch(url, {
       ...opts,
       signal: ctrl.signal,
       redirect: 'follow',
       headers: {
-        // 有些站点对无 UA 的请求返回 403
         'user-agent': 'Mozilla/5.0 (compatible; LollipopHomeBot/1.0)',
         ...(opts.headers || {})
       }
     })
+    if (!res.ok) return { res, body: null }
+    if (mode === 'text') return { res, body: await res.text() }
+    if (mode === 'json') return { res, body: await res.json() }
+    return { res, body: Buffer.from(await res.arrayBuffer()) }
   } finally {
     clearTimeout(timer)
   }
 }
 
-/**
- * 从 HTML 里挑一个最像「应用图标」的声明。
- * apple-touch-icon 通常是 180×180 的实心方图，比 favicon 更适合卡片。
- */
-function pickIconHref(html, pageUrl) {
-  const links = [...html.matchAll(/<link\b[^>]*>/gi)].map((m) => m[0])
+function parseLinkTags(html) {
+  return [...html.matchAll(/<link\b[^>]*>/gi)]
+    .map((match) => {
+      const tag = match[0]
+      const attr = (name) => {
+        const found = tag.match(
+          new RegExp(
+            `\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`,
+            'i'
+          )
+        )
+        return found ? (found[1] ?? found[2] ?? found[3]) : undefined
+      }
 
-  /**
-   * 取值必须按「同种引号」配对。
-   * data URI 内部通常含单引号（如 xmlns='...'），
-   * 若用 [^"']+ 那么匹配到第一个单引号就断了，得到被截断的地址。
-   */
-  const attr = (tag, name) => {
-    const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i'))
-    return m ? (m[1] ?? m[2]) : undefined
+      return {
+        rel: (attr('rel') || '').toLowerCase().split(/\s+/).filter(Boolean),
+        href: attr('href'),
+        type: attr('type') || '',
+        sizes: attr('sizes') || ''
+      }
+    })
+    .filter((link) => link.href)
+}
+
+function sizeScore(sizes = '') {
+  let best = 0
+  for (const token of String(sizes).toLowerCase().split(/\s+/).filter(Boolean)) {
+    if (token === 'any') return 4096 * 4096
+    const match = token.match(/^(\d+)x(\d+)$/)
+    if (match) best = Math.max(best, Number(match[1]) * Number(match[2]))
   }
+  return best
+}
 
-  const parse = (tag) => ({
-    rel: (attr(tag, 'rel') || '').toLowerCase(),
-    href: attr(tag, 'href'),
-    type: attr(tag, 'type') || ''
-  })
-
-  const all = links.map(parse).filter((l) => l.href)
-
-  const byRel = (predicate) => all.find((l) => predicate(l.rel.split(/\s+/)))
-
-  // 1) apple-touch-icon（排除 precomposed 之外的变体不区分，都可用）
-  const apple = byRel((rels) => rels.includes('apple-touch-icon') || rels.includes('apple-touch-icon-precomposed'))
-  // 2) rel="icon"，优先 svg/png，跳过 data URI（站点内嵌的也能用，但优先真实文件）
-  const icons = all.filter((l) => l.rel.split(/\s+/).includes('icon'))
-  const realFile = icons.find((l) => !l.href.startsWith('data:'))
-  // 3) 站点自己声明的 data URI（如 ConstellationDaily），可直接用，无需下载
-  const dataUri = icons.find((l) => l.href.startsWith('data:'))
-
-  const chosen = apple || realFile || dataUri
-  if (!chosen) return null
-
+function resolveHref(href, baseUrl) {
+  if (!href) return null
+  if (href.startsWith('data:')) return href
   try {
-    return { href: new URL(chosen.href, pageUrl).href, declaredType: chosen.type }
+    return new URL(href, baseUrl).href
   } catch {
     return null
   }
 }
 
 /**
- * 下载图标并转成对应用法：
- *   小图 → data URI 内联进 JS
- *   大图 → 写入 cache 目录，返回可由 Vite 处理的资源路径
- * 任何异常返回 null，交给 emoji 降级。
+ * 推导应用入口所在的目录 URL。
+ *
+ * 例如 `https://looly.top/WhatToEat` 与 `.../WhatToEat/index.html`
+ * 都应得到 `https://looly.top/WhatToEat/`，避免相对图标误取主站根目录资源。
  */
-async function materialize(href, declaredType, log) {
-  // 站点直接内嵌的 data URI：原样返回
-  if (href.startsWith('data:')) return { kind: 'dataUri', value: href }
-
-  let res
+function baseUrlFor(pageUrl) {
   try {
-    res = await fetchWithTimeout(href)
+    const url = new URL(pageUrl)
+    if (!url.pathname.endsWith('/')) {
+      const lastSegment = url.pathname.split('/').pop() || ''
+      url.pathname = lastSegment.includes('.')
+        ? url.pathname.slice(0, url.pathname.lastIndexOf('/') + 1)
+        : `${url.pathname}/`
+    }
+    url.search = ''
+    url.hash = ''
+    return url.href
+  } catch {
+    return pageUrl
+  }
+}
+
+async function fetchManifest(links, pageUrl, log) {
+  const manifestLink = links.find((link) => link.rel.includes('manifest'))
+  const manifestUrl = resolveHref(manifestLink?.href, pageUrl)
+  if (!manifestUrl) return null
+
+  try {
+    const { res, body } = await fetchWithTimeout(
+      manifestUrl,
+      {},
+      FETCH_TIMEOUT,
+      'json'
+    )
+    if (!res.ok) {
+      log(`   · manifest 不可用 (HTTP ${res.status})`)
+      return null
+    }
+    return {
+      url: res.url || manifestUrl,
+      data: body
+    }
   } catch (err) {
-    log(`   ✗ 下载失败 ${href} (${err.name})`)
+    log(`   · manifest 解析失败 (${err.message})`)
     return null
   }
+}
+
+function manifestCandidates(manifestInfo) {
+  const icons = Array.isArray(manifestInfo?.data?.icons) ? manifestInfo.data.icons : []
+
+  return icons
+    .filter((icon) => icon && typeof icon.src === 'string' && icon.src)
+    .map((icon) => {
+      const href = resolveHref(icon.src, manifestInfo.url)
+      if (!href) return null
+
+      const purposes = String(icon.purpose || 'any')
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean)
+
+      return {
+        href,
+        declaredType: icon.type || '',
+        maskable: purposes.includes('maskable'),
+        score: sizeScore(icon.sizes),
+        label: purposes.includes('maskable') ? 'manifest maskable' : 'manifest icon'
+      }
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score)
+}
+
+/**
+ * 汇总图标候选，并按照“maskable > apple-touch-icon > 普通图标 > favicon”排序。
+ */
+function buildCandidates(links, pageUrl, manifestInfo) {
+  const candidates = []
+
+  const fromManifest = manifestCandidates(manifestInfo)
+  for (const icon of fromManifest) {
+    if (icon.maskable) candidates.push(icon)
+  }
+
+  const appleIcons = links
+    .filter(
+      (link) =>
+        link.rel.includes('apple-touch-icon') ||
+        link.rel.includes('apple-touch-icon-precomposed')
+    )
+    .map((link) => ({
+      href: resolveHref(link.href, pageUrl),
+      declaredType: link.type,
+      maskable: true,
+      score: sizeScore(link.sizes),
+      label: 'apple-touch-icon'
+    }))
+    .filter((icon) => icon.href)
+    .sort((a, b) => b.score - a.score)
+  candidates.push(...appleIcons)
+
+  for (const icon of fromManifest) {
+    if (!icon.maskable) candidates.push(icon)
+  }
+
+  const favicons = links
+    .filter((link) => link.rel.includes('icon'))
+    .map((link) => ({
+      href: resolveHref(link.href, pageUrl),
+      declaredType: link.type,
+      maskable: false,
+      score: sizeScore(link.sizes),
+      inline: link.href.startsWith('data:'),
+      label: link.href.startsWith('data:') ? 'inline favicon' : 'favicon'
+    }))
+    .filter((icon) => icon.href)
+    .sort((a, b) => Number(a.inline) - Number(b.inline) || b.score - a.score)
+  candidates.push(...favicons)
+
+  const fallback = resolveHref('favicon.ico', pageUrl)
+  if (fallback) {
+    candidates.push({
+      href: fallback,
+      declaredType: 'image/x-icon',
+      maskable: false,
+      score: 0,
+      label: 'favicon.ico'
+    })
+  }
+
+  const seen = new Set()
+  return candidates.filter((candidate) => {
+    if (seen.has(candidate.href)) return false
+    seen.add(candidate.href)
+    return true
+  })
+}
+
+/**
+ * 下载图标并转成虚拟模块可消费的形式。
+ *
+ * @returns {Promise<{ kind: 'dataUri' | 'file', value: string, maskable: boolean } | null>}
+ */
+async function materialize(candidate, log, options = {}) {
+  const { timeout = FETCH_TIMEOUT, silent = false } = options
+  const { href, declaredType, maskable } = candidate
+
+  const warn = (message) => {
+    if (!silent) log(message)
+  }
+
+  if (href.startsWith('data:')) {
+    return { kind: 'dataUri', value: href, maskable }
+  }
+
+  let response
+  try {
+    response = await fetchWithTimeout(href, {}, timeout, 'buffer')
+  } catch (err) {
+    warn(`   ✗ 下载失败 ${href} (${err.name})`)
+    return null
+  }
+
+  const { res, body: buf } = response
   if (!res.ok) {
-    log(`   ✗ 下载失败 ${href} (HTTP ${res.status})`)
+    warn(`   ✗ 下载失败 ${href} (HTTP ${res.status})`)
     return null
   }
-
-  const buf = Buffer.from(await res.arrayBuffer())
   if (!buf.length) {
-    log(`   ✗ 空文件 ${href}`)
+    warn(`   ✗ 空文件 ${href}`)
     return null
   }
 
-  const contentType = (res.headers.get('content-type') || declaredType || '').split(';')[0].trim()
-  const ext = Object.keys(EXT_MIME).find((e) => href.toLowerCase().split('?')[0].endsWith(e)) || '.png'
+  const contentType = (res.headers.get('content-type') || declaredType || '')
+    .split(';')[0]
+    .trim()
+  const ext =
+    Object.keys(EXT_MIME).find((suffix) =>
+      href.toLowerCase().split('?')[0].endsWith(suffix)
+    ) || '.png'
   const mime = contentType.startsWith('image/') ? contentType : EXT_MIME[ext]
 
   if (!mime || !mime.startsWith('image/')) {
-    log(`   ✗ 不是图片 ${href} (${contentType || 'unknown'})`)
+    warn(`   ✗ 不是图片 ${href} (${contentType || 'unknown'})`)
     return null
   }
 
-  // 小图内联，省一次请求
   if (buf.length <= MAX_INLINE_BYTES) {
-    return { kind: 'dataUri', value: `data:${mime};base64,${buf.toString('base64')}` }
+    return {
+      kind: 'dataUri',
+      value: `data:${mime};base64,${buf.toString('base64')}`,
+      maskable
+    }
   }
 
-  // 大图落盘到缓存目录，交给 Vite 作为静态资源产出
   const name = `${hash(buf)}${ext}`
   const file = path.join(CACHE_DIR, name)
   try {
@@ -167,61 +318,153 @@ async function materialize(href, declaredType, log) {
     await fs.writeFile(file, buf)
   }
   log(`   ↓ 落盘 ${name} (${(buf.length / 1024).toFixed(1)} KB)`)
-  return { kind: 'file', value: file }
+  return { kind: 'file', value: file, maskable }
+}
+
+/**
+ * 页面 HTML 不可达时，直接探测最常见的根路径图标。
+ *
+ * 三个候选并行探测并设置较短超时，避免单个站点拖慢整次 CI 构建。
+ */
+async function resolveDirectIcons(app, log) {
+  const baseUrl = baseUrlFor(app.url)
+  const probes = [
+    {
+      path: 'apple-touch-icon.png',
+      declaredType: 'image/png',
+      maskable: true,
+      label: 'apple-touch-icon'
+    },
+    {
+      path: 'favicon.svg',
+      declaredType: 'image/svg+xml',
+      maskable: false,
+      label: 'favicon.svg'
+    },
+    {
+      path: 'favicon.ico',
+      declaredType: 'image/x-icon',
+      maskable: false,
+      label: 'favicon.ico'
+    }
+  ]
+
+  const results = await Promise.all(
+    probes.map(async (probe) => {
+      const href = resolveHref(probe.path, baseUrl)
+      if (!href) return null
+      const candidate = { ...probe, href }
+      const icon = await materialize(candidate, log, {
+        timeout: FALLBACK_TIMEOUT,
+        silent: true
+      })
+      return icon ? { icon, probe } : null
+    })
+  )
+
+  const matched = results.find(Boolean)
+  if (!matched) return null
+  log(`   ✓ [${matched.probe.label}] ${resolveHref(matched.probe.path, baseUrl)}`)
+  return matched.icon
+}
+
+async function runPool(items, worker, concurrency = CONCURRENCY) {
+  let cursor = 0
+  const size = Math.min(concurrency, items.length)
+
+  async function pull() {
+    while (cursor < items.length) {
+      const item = items[cursor]
+      cursor += 1
+      await worker(item)
+    }
+  }
+
+  await Promise.all(Array.from({ length: size }, pull))
 }
 
 async function resolveAll(apps, log) {
   const out = {}
-  const entries = Object.entries(apps).filter(([, v]) => v?.url)
+  const entries = Object.entries(apps).filter(([, value]) => value?.url)
 
-  await Promise.all(
-    entries.map(async ([id, app]) => {
-      log(` - ${id}`)
-      try {
-        const res = await fetchWithTimeout(app.url)
-        if (!res.ok) {
-          log(`   ✗ 页面不可达 (HTTP ${res.status})，降级 emoji`)
-          return
-        }
-        const html = await res.text()
-        const picked = pickIconHref(html, res.url || app.url)
-        if (!picked) {
-          log(`   ✗ 页面未声明任何图标，降级 emoji`)
-          return
-        }
-        const icon = await materialize(picked.href, picked.declaredType, log)
-        if (!icon) return
-        out[id] = icon
-        log(`   ✓ ${picked.href.slice(0, 96)}`)
-      } catch (err) {
-        log(`   ✗ 解析异常 ${err.message}，降级 emoji`)
+  await runPool(entries, async ([id, app]) => {
+    // 每个站点先缓冲自己的日志，结束时一次性输出，避免并发抓取导致日志串行错位。
+    const lines = []
+    const siteLog = (message) => lines.push(message)
+    siteLog(` - ${id}`)
+
+    try {
+      const { res, body: html } = await fetchWithTimeout(
+        app.url,
+        {},
+        FETCH_TIMEOUT,
+        'text'
+      )
+      if (!res.ok) {
+        siteLog(`   ✗ 页面不可达 (HTTP ${res.status})，尝试常见图标路径`)
+        const fallback = await resolveDirectIcons(app, siteLog)
+        if (fallback) out[id] = fallback
+        return
       }
-    })
-  )
+
+      const pageUrl = baseUrlFor(res.url || app.url)
+      const links = parseLinkTags(html)
+      const manifestInfo = await fetchManifest(links, pageUrl, siteLog)
+      const candidates = buildCandidates(links, pageUrl, manifestInfo)
+
+      if (!candidates.length) {
+        const fallback = await resolveDirectIcons(app, siteLog)
+        if (fallback) out[id] = fallback
+        else siteLog('   ✗ 页面未声明任何图标，降级 emoji')
+        return
+      }
+
+      for (const candidate of candidates.slice(0, MAX_CANDIDATES)) {
+        const icon = await materialize(candidate, siteLog)
+        if (!icon) continue
+
+        out[id] = icon
+        siteLog(`   ✓ [${candidate.label}] ${candidate.href.slice(0, 96)}`)
+        return
+      }
+
+      siteLog('   ✗ 候选图标均不可用，降级 emoji')
+    } catch (err) {
+      siteLog(`   ✗ 页面解析异常 ${err.message}，尝试常见图标路径`)
+      const fallback = await resolveDirectIcons(app, siteLog)
+      if (fallback) out[id] = fallback
+    } finally {
+      for (const line of lines) log(line)
+    }
+  })
 
   return out
 }
 
-/** 生成虚拟模块源码。file 类型交给 Vite 的 import 处理，打包后是带 hash 的资源 */
+/** 生成 virtual:app-icons 模块源码。 */
 function generateCode(icons) {
   const imports = []
-  const map = []
+  const entries = []
 
-  for (const [id, icon] of Object.entries(icons)) {
+  Object.entries(icons).forEach(([id, icon], index) => {
+    const maskable = Boolean(icon.maskable)
     if (icon.kind === 'dataUri') {
-      map.push([id, JSON.stringify(icon.value)])
-    } else {
-      const varName = `__icon_${id.replace(/[^a-zA-Z0-9_$]/g, '_')}`
-      imports.push(`import ${varName} from ${JSON.stringify(icon.value)}`)
-      map.push([id, varName])
+      entries.push(
+        `  ${JSON.stringify(id)}: { src: ${JSON.stringify(icon.value)}, maskable: ${maskable} }`
+      )
+      return
     }
-  }
 
-  const body = map.map(([id, val]) => `  ${JSON.stringify(id)}: ${val}`).join(',\n')
+    const variable = `__icon_${index}_${id.replace(/[^a-zA-Z0-9_$]/g, '_')}`
+    imports.push(`import ${variable} from ${JSON.stringify(icon.value)}`)
+    entries.push(
+      `  ${JSON.stringify(id)}: { src: ${variable}, maskable: ${maskable} }`
+    )
+  })
 
   return `${imports.join('\n')}${imports.length ? '\n' : ''}
 export default {
-${body}
+${entries.join(',\n')}
 }
 `
 }
@@ -233,7 +476,6 @@ export function appIcons({ offline = false } = {}) {
     name: 'lollipop:app-icons',
 
     async buildStart() {
-      // 只在真正需要时抓取；offline 用于纯离线构建（CI 无网时也能出包）
       if (cache && !this._forceReload) return
 
       let apps

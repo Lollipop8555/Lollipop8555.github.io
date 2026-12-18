@@ -1,6 +1,10 @@
 import { ref, watch } from 'vue'
 
 const STORAGE_KEY = 'lollipop-theme'
+const THEME_COLORS = {
+  dark: '#04070a',
+  light: '#f1ecde'
+}
 
 function getInitial() {
   if (typeof window === 'undefined') return 'dark'
@@ -17,6 +21,8 @@ const theme = ref(getInitial())
 function apply(value) {
   if (typeof document !== 'undefined') {
     document.documentElement.dataset.theme = value
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) meta.setAttribute('content', THEME_COLORS[value] || THEME_COLORS.dark)
   }
 }
 

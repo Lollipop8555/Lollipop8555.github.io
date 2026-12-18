@@ -10,21 +10,30 @@ import rawApps from '@apps'
 import resolvedIcons from 'virtual:app-icons'
 
 /**
- * apps.json 是纯元数据，只认 3 个字段：
- *   name   必填  显示的名称
- *   url    必填  点击后打开的地址
- *   emoji  可选  站点取不到 favicon 时的降级图标
+ * apps.json 的基础字段：
+ *   name         必填  显示的名称
+ *   url          必填  点击后打开的地址
+ *   emoji        可选  站点取不到图标时的降级图标
+ *   icon         可选  手工指定图标地址，覆盖构建期抓取结果
+ *   iconMaskable 可选  覆盖图标的 maskable 判定
  *
  * 图标来源的优先级：
- *   1. 编译期从站点 HTML 抓到的真实图标（virtual:app-icons）
- *   2. apps.json 里的 emoji
- *   3. 名称首字
+ *   1. apps.json 中手工指定的 icon
+ *   2. 编译期从 Web App Manifest / 页面声明抓取的图标（virtual:app-icons）
+ *   3. apps.json 里的 emoji
+ *   4. 名称首字
  *
- * 这样新增一个站点只需要写 name + url，图标由构建阶段自己去找；
- * 源数据永远不会被构建流程改写。
+ * 新增应用通常只需要填写 name + url，图标与 maskable 判定由构建流程完成。
  */
 function normalize(id, raw) {
-  const icon = resolvedIcons[id] || null
+  const resolved = resolvedIcons[id] || null
+  const icon = raw.icon || resolved?.src || null
+  const iconMaskable =
+    raw.iconMaskable === undefined
+      ? raw.icon
+        ? true
+        : Boolean(resolved?.maskable)
+      : Boolean(raw.iconMaskable)
 
   if (import.meta.env.DEV && !icon && !raw.emoji) {
     console.warn(
@@ -37,6 +46,7 @@ function normalize(id, raw) {
     name: raw.name || id,
     url: raw.url,
     icon,
+    iconMaskable,
     emoji: raw.emoji || null
   }
 }
