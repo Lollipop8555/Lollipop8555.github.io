@@ -1,100 +1,99 @@
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps({
-  open: { type: Boolean, default: false },
   apps: { type: Array, required: true },
   aliveIds: { type: Object, default: () => new Set() },
   activeId: { type: String, default: null }
 })
 
-const emit = defineEmits(['select', 'close'])
+const emit = defineEmits(['select', 'open-change'])
 
-const dialogRef = ref(null)
+const rootRef = ref(null)
 
 const isAlive = (id) => Boolean(props.aliveIds?.has?.(id))
 
-function onKeydown(event) {
-  if (event.key === 'Escape' && props.open) emit('close')
+function close() {
+  const node = rootRef.value
+  if (node && typeof node.hidePopover === 'function' && node.matches(':popover-open')) {
+    node.hidePopover()
+    return
+  }
+  emit('open-change', false)
 }
 
-watch(
-  () => props.open,
-  async (open) => {
-    if (!open) return
-    await nextTick()
-    dialogRef.value?.focus?.()
-  }
-)
+function onToggle(event) {
+  emit('open-change', event.newState === 'open')
+}
 
-onMounted(() => document.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
+function onBackdropPointerDown(event) {
+  if (event.target === rootRef.value) close()
+}
+
+function select(app) {
+  emit('select', app)
+  close()
+}
 </script>
 
 <template>
-  <Transition name="launchpad">
-    <div
-      v-if="open"
-      class="launchpad"
-      role="presentation"
-      @click.self="$emit('close')"
-    >
-      <section
-        ref="dialogRef"
-        class="launchpad__dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="启动台"
-        tabindex="-1"
-      >
-        <header class="launchpad__header">
-          <h2 class="launchpad__title">启动台</h2>
-          <button
-            class="launchpad__close"
-            type="button"
-            aria-label="关闭启动台"
-            @click="$emit('close')"
-          >
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-              <path d="M4 4l8 8M12 4l-8 8" />
-            </svg>
-          </button>
-        </header>
+  <div
+    id="lollipop-launchpad"
+    ref="rootRef"
+    class="launchpad"
+    popover="auto"
+    role="presentation"
+    @toggle="onToggle"
+    @pointerdown="onBackdropPointerDown"
+  >
+    <section class="launchpad__dialog" role="dialog" aria-modal="true" aria-label="启动台">
+      <header class="launchpad__header">
+        <h2 class="launchpad__title">启动台</h2>
+        <button class="launchpad__close" type="button" aria-label="关闭启动台" @click="close">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </button>
+      </header>
 
-        <div class="launchpad__grid">
-          <button
-            v-for="app in apps"
-            :key="app.id"
-            class="launchpad__item"
-            :class="{
-              'launchpad__item--active': app.id === activeId,
-              'launchpad__item--alive': isAlive(app.id)
-            }"
-            type="button"
-            @click="$emit('select', app)"
-          >
-            <span class="launchpad__icon">
-              <AppIcon :app="app" :size="76" />
-            </span>
-            <span class="launchpad__name">{{ app.name }}</span>
-            <span
-              class="launchpad__dot"
-              :class="{ 'launchpad__dot--visible': isAlive(app.id) }"
-              aria-hidden="true"
-            />
-          </button>
-        </div>
-      </section>
-    </div>
-  </Transition>
+      <div class="launchpad__grid">
+        <button
+          v-for="app in apps"
+          :key="app.id"
+          class="launchpad__item"
+          :class="{
+            'launchpad__item--active': app.id === activeId,
+            'launchpad__item--alive': isAlive(app.id)
+          }"
+          type="button"
+          @click="select(app)"
+        >
+          <span class="launchpad__icon">
+            <AppIcon :app="app" :size="76" />
+          </span>
+          <span class="launchpad__name">{{ app.name }}</span>
+          <span
+            class="launchpad__dot"
+            :class="{ 'launchpad__dot--visible': isAlive(app.id) }"
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+    </section>
+  </div>
 </template>
 
 <style scoped>
 .launchpad {
   position: fixed;
   inset: 0;
-  z-index: var(--z-launchpad);
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
   display: grid;
   place-items: center;
   padding:
@@ -102,6 +101,11 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     24px
     calc(var(--dock-height) + env(safe-area-inset-bottom, 0px) + 16px);
   background: var(--overlay-bg);
+  color: var(--text-primary);
+}
+
+.launchpad:not(:popover-open) {
+  display: none;
 }
 
 .launchpad__dialog {
@@ -117,7 +121,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   border-radius: 28px;
   background: var(--launchpad-bg);
   box-shadow: var(--shadow-launchpad);
-  outline: none;
 }
 
 .launchpad__dialog::before {
@@ -273,29 +276,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   opacity: 0.85;
 }
 
-.launchpad-enter-active,
-.launchpad-leave-active {
-  transition: opacity 200ms var(--ease-out);
-}
-
-.launchpad-enter-active .launchpad__dialog,
-.launchpad-leave-active .launchpad__dialog {
-  transition:
-    opacity 200ms var(--ease-out),
-    transform 240ms var(--ease-out);
-}
-
-.launchpad-enter-from,
-.launchpad-leave-to {
-  opacity: 0;
-}
-
-.launchpad-enter-from .launchpad__dialog,
-.launchpad-leave-to .launchpad__dialog {
-  opacity: 0;
-  transform: translateY(10px) scale(0.97);
-}
-
 @media (max-width: 700px) {
   .launchpad {
     padding:
@@ -343,11 +323,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   .launchpad__close,
   .launchpad__item,
   .launchpad__icon,
-  .launchpad__dot,
-  .launchpad-enter-active,
-  .launchpad-leave-active,
-  .launchpad-enter-active .launchpad__dialog,
-  .launchpad-leave-active .launchpad__dialog {
+  .launchpad__dot {
     transition: none;
   }
 }

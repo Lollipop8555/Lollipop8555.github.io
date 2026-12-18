@@ -75,7 +75,17 @@ export function useDesktop(apps) {
    */
   function openApp(app) {
     if (!app) return
-    launchpadOpen.value = false
+    if (launchpadOpen.value) {
+      launchpadOpen.value = false
+      if (typeof document !== 'undefined') {
+        const node = document.getElementById('lollipop-launchpad')
+        try {
+          if (node?.hidePopover && node.matches(':popover-open')) node.hidePopover()
+        } catch {
+          // 浮层尚未打开时忽略
+        }
+      }
+    }
 
     if (!app.embeddable) {
       if (typeof window !== 'undefined') window.location.href = app.url
@@ -175,6 +185,10 @@ export function useDesktop(apps) {
     launchpadOpen.value = false
   }
 
+  function setLaunchpadOpen(value) {
+    launchpadOpen.value = Boolean(value)
+  }
+
   function restoreLast() {
     if (typeof localStorage === 'undefined') return
     try {
@@ -209,6 +223,7 @@ export function useDesktop(apps) {
     openInNewTab,
     toggleLaunchpad,
     closeLaunchpad,
+    setLaunchpadOpen,
     restoreLast
   }
 }

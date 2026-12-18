@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps({
@@ -9,13 +9,14 @@ const props = defineProps({
   launchpadOpen: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['select', 'refresh', 'close', 'open-new-tab', 'toggle-launchpad'])
+const emit = defineEmits(['select', 'refresh', 'close', 'open-new-tab'])
 
 const LONG_PRESS_MS = 500
 const MOVE_SLOP = 8
 
 const dockRef = ref(null)
 const scrollerRef = ref(null)
+const menuRef = ref(null)
 const menu = reactive({ open: false, app: null, x: 0, y: 0 })
 const tooltip = reactive({ open: false, app: null, x: 0, y: 0 })
 const magnifying = ref(false)
@@ -34,6 +35,43 @@ const reducedMotion =
 
 const isAlive = (id) => Boolean(props.aliveIds?.has?.(id))
 const menuAlive = computed(() => Boolean(menu.app && isAlive(menu.app.id)))
+let syncingMenu = false
+
+watch(
+  () => menu.open,
+  async (open) => {
+    const node = menuRef.value
+    if (!node) return
+    if (!open) {
+      syncingMenu = true
+      try {
+        if (typeof node.hidePopover === 'function' && node.matches(':popover-open')) {
+          node.hidePopover()
+        }
+      } catch {
+        // 忽略重复关闭
+      } finally {
+        syncingMenu = false
+      }
+      return
+    }
+    syncingMenu = true
+    await nextTick()
+    try {
+      if (typeof node.showPopover !== 'function') {
+        node.removeAttribute('popover')
+      } else {
+        node.style.left = `${menu.x}px`
+        node.style.top = `${menu.y}px`
+        node.style.right = 'auto'
+        node.style.bottom = 'auto'
+        if (!node.matches(':popover-open')) node.showPopover()
+      }
+    } finally {
+      syncingMenu = false
+    }
+  }
+)
 
 function clearPress() {
   if (pressTimer) {
@@ -77,6 +115,13 @@ function openMenu(app, clientX, clientY) {
 
 function closeMenu() {
   menu.open = false
+}
+
+function onMenuToggle(event) {
+  if (syncingMenu) return
+  if (event.newState === 'closed' && menu.open) {
+    closeMenu()
+  }
 }
 
 function startPress(event, app) {
@@ -138,16 +183,6 @@ function handleClose() {
   if (!menu.app) return
   emit('close', menu.app.id)
   closeMenu()
-}
-
-function onDocumentPointerDown(event) {
-  if (!menu.open) return
-  if (event.target?.closest?.('.dock__menu')) return
-  closeMenu()
-}
-
-function onDocumentKeydown(event) {
-  if (event.key === 'Escape' && menu.open) closeMenu()
 }
 
 function onWheel(event) {
@@ -233,8 +268,6 @@ onMounted(() => {
   window.addEventListener('pointerup', onWindowPointerEnd)
   window.addEventListener('pointercancel', onWindowPointerEnd)
   window.addEventListener('resize', onWindowResize, { passive: true })
-  document.addEventListener('pointerdown', onDocumentPointerDown, true)
-  document.addEventListener('keydown', onDocumentKeydown)
 
   const scroller = scrollerRef.value
   if (scroller) {
@@ -249,8 +282,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerup', onWindowPointerEnd)
   window.removeEventListener('pointercancel', onWindowPointerEnd)
   window.removeEventListener('resize', onWindowResize)
-  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
-  document.removeEventListener('keydown', onDocumentKeydown)
 
   const scroller = scrollerRef.value
   if (scroller) {
@@ -273,7 +304,11 @@ onBeforeUnmount(() => {
       type="button"
       aria-label="打开启动台"
       title="启动台"
-      @click="$emit('toggle-launchpad')"
+      aria-haspopup="dialog"
+      aria-controls="lollipop-launchpad"
+      :aria-expanded="launchpadOpen"
+      popovertarget="lollipop-launchpad"
+      popovertargetaction="toggle"
     >
       <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
         <rect x="4" y="4" width="4" height="4" rx="1.2" />
@@ -334,9 +369,12 @@ onBeforeUnmount(() => {
   <Transition name="dock-menu">
     <div
       v-if="menu.open && menu.app"
+      ref="menuRef"
       class="dock__menu"
       role="menu"
-      :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
+      popover="auto"
+      tabindex="-1"
+      @toggle="onMenuToggle"
     >
       <button class="dock__menu-item" type="button" role="menuitem" @click="handleOpenNewTab">
         <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -558,6 +596,8 @@ onBeforeUnmount(() => {
 
 .dock__menu {
   position: fixed;
+  inset: auto;
+  margin: 0;
   z-index: var(--z-popover);
   width: 180px;
   padding: 6px;

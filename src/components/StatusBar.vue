@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useTheme } from '../composables/useTheme.js'
 import LollipopFace from './LollipopFace.vue'
+import CalendarPopover from './CalendarPopover.vue'
 
 const props = defineProps({
   activeApp: { type: Object, default: null },
@@ -14,20 +15,68 @@ const emit = defineEmits(['toggle-launchpad', 'close-all', 'reset-desktop'])
 
 const { theme, toggle } = useTheme()
 
-const rootRef = ref(null)
+const menuRef = ref(null)
+const calendarRef = ref(null)
+const triggerRef = ref(null)
+const dateButtonRef = ref(null)
 const menuOpen = ref(false)
+const calendarOpen = ref(false)
+const calendarAnchor = ref({ left: 12, top: 48 })
+
+function onExternalPointerDown(event) {
+  const target = event.target
+  if (menuOpen.value && !menuRef.value?.contains(target) && !triggerRef.value?.contains(target)) {
+    menuRef.value?.hidePopover?.()
+    menuOpen.value = false
+  }
+  if (calendarOpen.value && !calendarRef.value?.contains(target) && !dateButtonRef.value?.contains(target)) {
+    calendarRef.value?.hidePopover?.()
+    calendarOpen.value = false
+  }
+}
+
+function onDocumentKeydown(event) {
+  if (event.key !== 'Escape') return
+  if (menuOpen.value) closeMenu()
+  if (calendarOpen.value) hidePanels()
+}
+
+function onBackdropPointerDown() {
+  hidePanels()
+  menuOpen.value = false
+  calendarOpen.value = false
+}
+
+function onMenuToggle(event) {
+  menuOpen.value = event.newState === 'open'
+}
+
+function onCalendarToggle(event) {
+  calendarOpen.value = event.newState === 'open'
+}
+
+function measureCalendarAnchor() {
+  const rect = dateButtonRef.value?.getBoundingClientRect()
+  if (!rect) return
+  calendarAnchor.value = {
+    left: Math.max(10, Math.min(rect.right - 286, window.innerWidth - 296)),
+    top: rect.bottom + 10
+  }
+}
 
 function closeMenu() {
+  menuRef.value?.hidePopover?.()
   menuOpen.value = false
 }
 
-function toggleMenu() {
-  menuOpen.value = !menuOpen.value
+function hidePanels() {
+  menuRef.value?.hidePopover?.()
+  calendarRef.value?.hidePopover?.()
 }
 
 function handleLaunchpad() {
   emit('toggle-launchpad')
-  closeMenu()
+  hidePanels()
 }
 
 function handleCloseAll() {
@@ -41,36 +90,33 @@ function handleResetDesktop() {
   closeMenu()
 }
 
-function onDocumentPointerDown(event) {
-  if (!menuOpen.value) return
-  if (!rootRef.value?.contains(event.target)) closeMenu()
-}
-
-function onDocumentKeydown(event) {
-  if (event.key === 'Escape' && menuOpen.value) closeMenu()
-}
-
 onMounted(() => {
-  document.addEventListener('pointerdown', onDocumentPointerDown, true)
+  document.addEventListener('pointerdown', onExternalPointerDown, true)
   document.addEventListener('keydown', onDocumentKeydown)
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
+  document.removeEventListener('pointerdown', onExternalPointerDown, true)
   document.removeEventListener('keydown', onDocumentKeydown)
+  menuRef.value?.hidePopover?.()
+  calendarRef.value?.hidePopover?.()
 })
 </script>
 
 <template>
   <header class="status" :class="{ 'status--empty': !activeApp }">
-    <div ref="rootRef" class="status__left">
+    <div class="status__left">
       <template v-if="activeApp">
         <button
+          ref="triggerRef"
           class="status__logo"
           type="button"
           aria-label="Lollipop 菜单"
+          aria-haspopup="menu"
+          aria-controls="lollipop-desktop-menu"
           :aria-expanded="menuOpen"
-          @click="toggleMenu"
+          popovertarget="lollipop-desktop-menu"
+          popovertargetaction="toggle"
         >
           <LollipopFace :size="8" />
         </button>
@@ -102,54 +148,18 @@ onBeforeUnmount(() => {
 
       <button
         v-else
+        ref="triggerRef"
         class="status__brand"
         type="button"
         aria-label="Lollipop 菜单"
+        aria-haspopup="menu"
+        aria-controls="lollipop-desktop-menu"
         :aria-expanded="menuOpen"
-        @click="toggleMenu"
+        popovertarget="lollipop-desktop-menu"
+        popovertargetaction="toggle"
       >
         Lollipop
       </button>
-
-      <Transition name="status-menu">
-        <div v-if="menuOpen" class="status__menu" role="menu" aria-label="桌面菜单">
-          <button class="status__menu-item" type="button" role="menuitem" @click="handleLaunchpad">
-            <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true">
-              <rect x="3" y="3" width="4" height="4" rx="1" />
-              <rect x="8" y="3" width="4" height="4" rx="1" />
-              <rect x="13" y="3" width="4" height="4" rx="1" />
-              <rect x="3" y="8" width="4" height="4" rx="1" />
-              <rect x="8" y="8" width="4" height="4" rx="1" />
-              <rect x="13" y="8" width="4" height="4" rx="1" />
-              <rect x="3" y="13" width="4" height="4" rx="1" />
-              <rect x="8" y="13" width="4" height="4" rx="1" />
-              <rect x="13" y="13" width="4" height="4" rx="1" />
-            </svg>
-            <span>启动台</span>
-          </button>
-
-          <button
-            class="status__menu-item"
-            type="button"
-            role="menuitem"
-            :disabled="runningCount === 0"
-            @click="handleCloseAll"
-          >
-            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
-              <path d="M5 5l10 10M15 5 5 15" />
-            </svg>
-            <span>关闭全部 App</span>
-          </button>
-
-          <button class="status__menu-item" type="button" role="menuitem" @click="handleResetDesktop">
-            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4.2 7.2A6.5 6.5 0 1 1 3.8 12" />
-              <path d="M4 3.5v3.8h3.8" />
-            </svg>
-            <span>重置桌面</span>
-          </button>
-        </div>
-      </Transition>
     </div>
 
     <div class="status__right">
@@ -170,10 +180,85 @@ onBeforeUnmount(() => {
         </span>
       </button>
 
-      <span class="status__date">{{ date }}</span>
+      <button
+        ref="dateButtonRef"
+        class="status__date"
+        type="button"
+        aria-label="打开日历"
+        aria-haspopup="dialog"
+        aria-controls="lollipop-calendar"
+        :aria-expanded="calendarOpen"
+        popovertarget="lollipop-calendar"
+        popovertargetaction="toggle"
+        @pointerdown="measureCalendarAnchor"
+      >
+        {{ date }}
+      </button>
       <span class="status__time">{{ time }}</span>
     </div>
+
+    <div
+      id="lollipop-desktop-menu"
+      ref="menuRef"
+      class="status__menu"
+      role="menu"
+      aria-label="桌面菜单"
+      popover="auto"
+      @toggle="onMenuToggle"
+    >
+      <button class="status__menu-item" type="button" role="menuitem" @click="handleLaunchpad">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <rect x="3" y="3" width="4" height="4" rx="1" />
+          <rect x="8" y="3" width="4" height="4" rx="1" />
+          <rect x="13" y="3" width="4" height="4" rx="1" />
+          <rect x="3" y="8" width="4" height="4" rx="1" />
+          <rect x="8" y="8" width="4" height="4" rx="1" />
+          <rect x="13" y="8" width="4" height="4" rx="1" />
+          <rect x="3" y="13" width="4" height="4" rx="1" />
+          <rect x="8" y="13" width="4" height="4" rx="1" />
+          <rect x="13" y="13" width="4" height="4" rx="1" />
+        </svg>
+        <span>启动台</span>
+      </button>
+
+      <button
+        class="status__menu-item"
+        type="button"
+        role="menuitem"
+        :disabled="runningCount === 0"
+        @click="handleCloseAll"
+      >
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+          <path d="M5 5l10 10M15 5 5 15" />
+        </svg>
+        <span>关闭全部 App</span>
+      </button>
+
+      <button class="status__menu-item" type="button" role="menuitem" @click="handleResetDesktop">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4.2 7.2A6.5 6.5 0 1 1 3.8 12" />
+          <path d="M4 3.5v3.8h3.8" />
+        </svg>
+        <span>重置桌面</span>
+      </button>
+    </div>
+
+    <CalendarPopover
+      ref="calendarRef"
+      :anchor-left="calendarAnchor.left"
+      :anchor-top="calendarAnchor.top"
+      @toggle="onCalendarToggle"
+    />
   </header>
+
+  <Teleport to="body">
+    <div
+      v-if="menuOpen || calendarOpen"
+      class="status__backdrop"
+      aria-hidden="true"
+      @pointerdown.prevent="onBackdropPointerDown"
+    />
+  </Teleport>
 </template>
 
 <style scoped>
@@ -205,7 +290,6 @@ onBeforeUnmount(() => {
 }
 
 .status__left {
-  position: relative;
   flex: 1 1 auto;
   gap: 8px;
 }
@@ -322,10 +406,20 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.status--empty .status__time {
-  display: none;
+.status__date {
+  padding: 4px 6px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1;
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 
+.status__date:hover,
+.status__date[aria-expanded="true"] {
+  background: var(--bg-hover);
+}
+
+.status__date:focus-visible,
 .status__brand:focus-visible,
 .status__logo:focus-visible,
 .status__app-link:focus-visible,
@@ -335,11 +429,13 @@ onBeforeUnmount(() => {
 }
 
 .status__menu {
-  position: absolute;
-  top: calc(100% + 12px);
-  left: 0;
+  position: fixed;
+  inset: auto;
+  top: calc(var(--status-height) + env(safe-area-inset-top, 0px) + 8px);
+  left: max(14px, env(safe-area-inset-left, 0px));
   z-index: var(--z-popover);
   width: 196px;
+  margin: 0;
   padding: 6px;
   border: 1px solid var(--border-strong);
   border-radius: 14px;
@@ -347,6 +443,15 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-menu);
   backdrop-filter: blur(26px) saturate(180%);
   -webkit-backdrop-filter: blur(26px) saturate(180%);
+}
+
+.status__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-backdrop);
+  background: transparent;
+  touch-action: none;
+  cursor: default;
 }
 
 .status__menu-item {
@@ -376,19 +481,6 @@ onBeforeUnmount(() => {
 .status__menu-item svg {
   flex-shrink: 0;
   color: var(--text-secondary);
-}
-
-.status-menu-enter-active,
-.status-menu-leave-active {
-  transition:
-    opacity 140ms var(--ease-out),
-    transform 160ms var(--ease-out);
-}
-
-.status-menu-enter-from,
-.status-menu-leave-to {
-  opacity: 0;
-  transform: translateY(-5px) scale(0.98);
 }
 
 @keyframes theme-pop {
@@ -441,4 +533,3 @@ onBeforeUnmount(() => {
   }
 }
 </style>
-

@@ -28,8 +28,7 @@ const {
   markLoaded,
   markError,
   openInNewTab,
-  toggleLaunchpad,
-  closeLaunchpad,
+  setLaunchpadOpen,
   restoreLast
 } = useDesktop(apps)
 
@@ -42,7 +41,7 @@ onMounted(restoreLast)
     :time="time"
     :date="date"
     :running-count="runningCount"
-    @toggle-launchpad="toggleLaunchpad"
+    @toggle-launchpad="setLaunchpadOpen(!launchpadOpen)"
     @close-all="closeAll"
     @reset-desktop="resetDesktop"
   />
@@ -65,15 +64,13 @@ onMounted(restoreLast)
     @refresh="refreshApp"
     @close="closeApp"
     @open-new-tab="openInNewTab"
-    @toggle-launchpad="toggleLaunchpad"
   />
 
   <LaunchpadOverlay
-    :open="launchpadOpen"
     :apps="apps"
     :alive-ids="aliveIds"
     :active-id="activeId"
     @select="openApp"
-    @close="closeLaunchpad"
+    @open-change="setLaunchpadOpen"
   />
 </template>

@@ -38,6 +38,7 @@
 
   /* 层级 */
   --z-stage: 10;
+  --z-backdrop: 90;
   --z-dock: 100;
   --z-launchpad: 130;
   --z-status: 140;
@@ -64,6 +65,8 @@
   --window-bg: rgba(15, 17, 23, 0.82);
   --launchpad-bg: rgba(24, 26, 34, 0.86);
   --overlay-bg: rgba(0, 0, 0, 0.46);
+  --calendar-bg: #181b22;
+  --calendar-watermark: rgba(255, 255, 255, 0.055);
   --menu-bg: rgba(28, 30, 38, 0.88);
   --tooltip-bg: rgba(32, 34, 42, 0.92);
 
@@ -101,6 +104,10 @@
     0 18px 40px -16px rgba(0, 0, 0, 0.7),
     0 4px 12px -6px rgba(0, 0, 0, 0.4);
   --shadow-tooltip: 0 8px 20px -8px rgba(0, 0, 0, 0.6);
+  --shadow-calendar:
+    0 20px 44px -16px rgba(0, 0, 0, 0.75),
+    0 6px 14px -8px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --focus-ring: 0 0 0 3px rgba(100, 210, 255, 0.45);
 }
 
@@ -123,6 +130,8 @@
   --window-bg: rgba(255, 253, 248, 0.82);
   --launchpad-bg: rgba(255, 253, 248, 0.82);
   --overlay-bg: rgba(28, 24, 18, 0.28);
+  --calendar-bg: #fffcf6;
+  --calendar-watermark: rgba(34, 28, 20, 0.055);
   --menu-bg: rgba(255, 253, 248, 0.9);
   --tooltip-bg: rgba(255, 253, 248, 0.94);
 
@@ -160,6 +169,10 @@
     0 16px 36px -14px rgba(62, 45, 24, 0.32),
     0 4px 10px -6px rgba(62, 45, 24, 0.18);
   --shadow-tooltip: 0 8px 18px -8px rgba(62, 45, 24, 0.28);
+  --shadow-calendar:
+    0 18px 40px -14px rgba(62, 45, 24, 0.34),
+    0 4px 12px -6px rgba(62, 45, 24, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
   --focus-ring: 0 0 0 3px rgba(10, 132, 255, 0.32);
 }
 
