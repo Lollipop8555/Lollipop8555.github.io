@@ -13,8 +13,11 @@ import crypto from 'node:crypto'
  *   4. <link rel="icon">
  *   5. 站点根路径的 /favicon.ico
  *
- * 找到的第一个可下载图片会成为应用徽章图标；全部失败时不中断构建，
+ * 找到的第一个可下载图片会成为应用图标；全部失败时不中断构建，
  * 由前端降级为 apps.json 中的 emoji 或名称首字。
+ *
+ * 同时检查页面响应头中的 X-Frame-Options 与 CSP frame-ancestors，
+ * 为每个应用输出 embeddable 标记，供伪桌面决定使用 iframe 还是直接跳转。
  *
  * 小图以内联 data URI 进入打包产物，大图写入带内容哈希的缓存文件后再由
  * Vite 输出为带哈希的静态资源，因此部署产物不依赖任何本地预生成步骤。
@@ -383,9 +386,33 @@ async function runPool(items, worker, concurrency = CONCURRENCY) {
   await Promise.all(Array.from({ length: size }, pull))
 }
 
+/**
+ * 根据响应头判断站点是否允许被 iframe 嵌入。
+ *
+ * X-Frame-Options 为 DENY，或 CSP frame-ancestors 明确拒绝时返回 false。
+ * SAMEORIGIN / 'self' 视为可嵌入：门户与大部分应用同源，跨域场景由运行时兜底。
+ */
+function isEmbeddable(headers) {
+  const xFrameOptions = (headers.get('x-frame-options') || '').toLowerCase()
+  if (xFrameOptions.includes('deny')) return false
+
+  const csp = headers.get('content-security-policy') || ''
+  const match = csp.match(/frame-ancestors\s+([^;]+)/i)
+  if (!match) return true
+
+  const value = match[1].toLowerCase()
+  if (value.includes("'none'")) return false
+  if (value.includes('*') || value.includes("'self'")) return true
+  return false
+}
+
 async function resolveAll(apps, log) {
   const out = {}
   const entries = Object.entries(apps).filter(([, value]) => value?.url)
+
+  for (const [id] of entries) {
+    out[id] = { kind: 'none', value: null, maskable: false, embeddable: true }
+  }
 
   await runPool(entries, async ([id, app]) => {
     // 每个站点先缓冲自己的日志，结束时一次性输出，避免并发抓取导致日志串行错位。
@@ -403,9 +430,13 @@ async function resolveAll(apps, log) {
       if (!res.ok) {
         siteLog(`   ✗ 页面不可达 (HTTP ${res.status})，尝试常见图标路径`)
         const fallback = await resolveDirectIcons(app, siteLog)
-        if (fallback) out[id] = fallback
+        if (fallback) out[id] = { ...fallback, embeddable: true }
         return
       }
+
+      const embeddable = isEmbeddable(res.headers)
+      out[id].embeddable = embeddable
+      if (!embeddable) siteLog('   · 响应头禁止 iframe 嵌入，将直接跳转')
 
       const pageUrl = baseUrlFor(res.url || app.url)
       const links = parseLinkTags(html)
@@ -414,7 +445,7 @@ async function resolveAll(apps, log) {
 
       if (!candidates.length) {
         const fallback = await resolveDirectIcons(app, siteLog)
-        if (fallback) out[id] = fallback
+        if (fallback) out[id] = { ...fallback, embeddable }
         else siteLog('   ✗ 页面未声明任何图标，降级 emoji')
         return
       }
@@ -423,7 +454,7 @@ async function resolveAll(apps, log) {
         const icon = await materialize(candidate, siteLog)
         if (!icon) continue
 
-        out[id] = icon
+        out[id] = { ...icon, embeddable }
         siteLog(`   ✓ [${candidate.label}] ${candidate.href.slice(0, 96)}`)
         return
       }
@@ -432,7 +463,7 @@ async function resolveAll(apps, log) {
     } catch (err) {
       siteLog(`   ✗ 页面解析异常 ${err.message}，尝试常见图标路径`)
       const fallback = await resolveDirectIcons(app, siteLog)
-      if (fallback) out[id] = fallback
+      if (fallback) out[id] = { ...fallback, embeddable: true }
     } finally {
       for (const line of lines) log(line)
     }
@@ -447,10 +478,17 @@ function generateCode(icons) {
   const entries = []
 
   Object.entries(icons).forEach(([id, icon], index) => {
-    const maskable = Boolean(icon.maskable)
+    const embeddable = icon.embeddable !== false
+    if (icon.kind === 'none' || !icon.value) {
+      entries.push(
+        `  ${JSON.stringify(id)}: { src: null, embeddable: ${embeddable} }`
+      )
+      return
+    }
+
     if (icon.kind === 'dataUri') {
       entries.push(
-        `  ${JSON.stringify(id)}: { src: ${JSON.stringify(icon.value)}, maskable: ${maskable} }`
+        `  ${JSON.stringify(id)}: { src: ${JSON.stringify(icon.value)}, embeddable: ${embeddable} }`
       )
       return
     }
@@ -458,7 +496,7 @@ function generateCode(icons) {
     const variable = `__icon_${index}_${id.replace(/[^a-zA-Z0-9_$]/g, '_')}`
     imports.push(`import ${variable} from ${JSON.stringify(icon.value)}`)
     entries.push(
-      `  ${JSON.stringify(id)}: { src: ${variable}, maskable: ${maskable} }`
+      `  ${JSON.stringify(id)}: { src: ${variable}, embeddable: ${embeddable} }`
     )
   })
 
@@ -495,8 +533,10 @@ export function appIcons({ offline = false } = {}) {
       this.info?.('[app-icons] 解析站点图标中…')
       const log = (msg) => this.info?.(`[app-icons]${msg}`)
       cache = await resolveAll(apps, log)
+      const iconCount = Object.values(cache).filter((item) => item.kind !== 'none').length
+      const embeddableCount = Object.values(cache).filter((item) => item.embeddable !== false).length
       this.info?.(
-        `[app-icons] 完成：${Object.keys(cache).length}/${Object.keys(apps).length} 个站点取到图标`
+        `[app-icons] 完成：图标 ${iconCount}/${Object.keys(apps).length}，可嵌入 ${embeddableCount}/${Object.keys(apps).length}`
       )
     },
 

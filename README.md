@@ -1,8 +1,8 @@
 # 🍭 Lollipop Home
 
-> 一个可自由排布的全屏应用门户：方格纸画布、圆形徽章、长按摆放与 PWA 离线入口。
+> 一个 macOS 风格的伪桌面应用入口：空桌面机器人、顶部状态栏、居中 island 窗口、底部 Dock 与启动台。
 
-基于 **Vue 3 + Vite** 构建，无第三方 UI 库，支持 GitHub Pages 自动抓取图标与构建。
+基于 **Vue 3 + Vite** 构建，无第三方 UI 库，支持 GitHub Pages 自动抓取图标、字体与 iframe 可嵌入判定。
 
 ![tech](https://img.shields.io/badge/Vue-3.5-42b883?logo=vue.js)
 ![tech](https://img.shields.io/badge/Vite-6-646cff?logo=vite)
@@ -11,66 +11,75 @@
 
 ## ✨ 特色
 
-- **🗺 全屏笛卡尔画布** —— 画布可无限平移，原点固定在视口中心，徽章以世界坐标保存
-- **📐 方格纸与纸质肌理** —— 浅色主题为米白方格纸，暗色主题为黑底荧光网格
-- **🏅 圆形徽章** —— 图标铺满整枚徽章；名称沿下弧排布，顶部细铭文为完整应用 URL
-- **🔤 构建期字体子集** —— GitHub Actions 自动下载 Google Fonts 的 Noto Serif SC 子集，打包为同源资源
-- **🖐 自由摆放** —— 长按徽章提起后拖到任意位置，支持堆叠，后摆放的徽章位于上层
-- **🔍 平移与缩放** —— 空白处拖拽平移；鼠标滚轮或双指手势以指针位置为锚点缩放
-- **💾 本地持久化** —— 徽章位置与层序写入 localStorage，刷新后恢复并自动缩放为概览
-- **🤖 CI 自动抓取图标** —— GitHub Actions 中执行 `npm run build` 即可完成图标抓取与打包
-- **📱 PWA** —— 提供 manifest、站点图标与 Service Worker，可安装并离线打开入口页
-- **🌗 双主题** —— 跟随系统或手动切换，并在本地记忆
+- **🖥 伪桌面入口** —— 顶部状态栏、底部 Dock、居中圆角 island 窗口，整体贴近 macOS 视觉语言
+- **🤖 空桌面机器人** —— 没有打开 App 时，中间展示大号 `(oo)y` 机器人与实时时间
+- **🪟 iframe 窗口驻留** —— 单主窗口切换 App，最多保留最近 5 个 iframe，LRU 淘汰并显示 Dock 短横
+- **🚀 启动台** —— macOS 风格居中大对话框，Grid 展示全部 App，不分页，超出滚动
+- **🖱 Dock 交互** —— 横向滚动、按指针距离连续放大、运行短横、长按/右键菜单（新页面打开、刷新、退出）
+- **🪶 性能优先** —— Dock 使用半透明 + 杂色贴图模拟毛玻璃，不使用高斯模糊；隐藏 iframe 跳过渲染
+- **🔗 新页面打开** —— 状态栏 App 名称与箭头在新标签页打开，保留当前 iframe 状态
+- **🧩 可嵌入检测** —— 构建期检查 `X-Frame-Options` / CSP，不可嵌入的 App 点击后直接当前页面跳转
+- **💾 状态恢复** —— 记住上次打开的 App；刷新后只恢复该 App，不强行恢复全部驻留 iframe
+- **📱 PWA 缓存** —— 门户外壳预缓存；同源 App 首次打开按需缓存，App 自身 SW 优先
+- **🔤 构建期字体** —— 自动下载 Noto Serif SC 子集并打包、预缓存，运行时不请求 Google Fonts
+- **🌗 双主题** —— 浅色纸面桌面与暗色霓虹桌面，主题切换位于状态栏右侧
 - **🔌 只读数据接口** —— 由 `apps.json` 自动生成 `/api/apps.json`，供外部调用方取数
 
 ## 🧭 交互说明
 
 | 操作 | 行为 |
 | --- | --- |
-| 拖拽空白处 | 平移整个画布 |
-| 鼠标滚轮 / 双指捏合 | 以指针位置或双指中点为锚点缩放画布 |
-| 鼠标悬浮徽章 | 徽章旋转 15°，移开后转回原位 |
-| 短按徽章 | 在当前页签打开对应应用 |
-| 长按徽章（约 380ms） | 提起徽章并使用抬升阴影；继续拖动即可摆放到任意位置 |
-| 按住徽章直接移动 | 未达到长按时长时视为拖动画布 |
-| 点击左上角 Logo | 打开画布菜单：适应全部、重置布局 |
-| 点击右上角主题按钮 | 在浅色方格纸与暗色荧光网格之间切换 |
-
-徽章被提起时会提升到最高层。层序使用带哨兵的环形双向链表维护，每次 `touch`
-将节点移至顶层，并按链表顺序重排为 `1..N` 的 `z-index`，避免层级无限增长。
+| 空桌面 | 中间显示大号 `(oo)y` 机器人与时间；状态栏左侧显示 `Lollipop`，右侧显示主题与日期 |
+| 点击 Dock 图标 | 在居中 island 窗口中打开或切换到该 App |
+| Dock 图标横向滑动/滚轮 | App 较多时横向滚动 Dock |
+| 鼠标悬浮 Dock 图标 | 图标轻微放大并显示名称提示 |
+| 长按（鼠标/触摸）或右键 Dock 图标 | 打开菜单：新页面打开、刷新、退出 |
+| 点击状态栏 App 名称或箭头 | 在新标签页打开独立页面，保留当前 iframe 状态 |
+| 点击 Dock 左侧启动台按钮 | 打开居中大对话框，Grid 展示全部 App |
+| 点击状态栏主题按钮 | 在浅色与暗色桌面之间切换 |
+| 点击状态栏 Lollipop / Logo | 打开桌面菜单：启动台、关闭全部 App、重置桌面 |
 
 ## 🧠 设计说明
 
 | 模块 | 关键点 |
 | --- | --- |
-| 默认布局 | 首次访问时按当前视口计算居中网格，并立即写入本地存储 |
-| 后续新增 | 从 `apps.json` 新增的应用在原网格中寻找不重叠空位，并追加到本地布局 |
-| 窗口变化 | 不重算徽章位置，也不改变当前缩放比例 |
-| 刷新恢复 | 恢复本地位置与层序，并自动计算全部徽章的外接范围，缩放为概览状态 |
-| 重置布局 | 清除本地排列，按当前视口重新生成网格并居中显示 |
-| 世界坐标 | 世界原点与视口中心对齐，平移和缩放只更新画布世界层的一次变换 |
-| 图标适配 | 图标直接铺满整个圆形徽章，不再叠加应用专属底色；无图标时使用中性底色承载 emoji |
-| 名称展示 | 应用名称通过 SVG `textPath` 沿徽章下部弧线排布；顶部以细字铭文显示该应用的完整 URL |
-| 徽章质感 | 左上柔和高光、右下弧面暗部、细金属边缘、内倒角和分层投影共同构成凸面立体感；悬浮时旋转 15°，拖拽时切换为明显的多层抬升阴影 |
-| 文字处理 | 不使用文字描边；应用名称与完整 URL 采用无描边文字，并分别放在上下两段圆角弧形背景带上 |
-| 字体 | 徽章文字使用 Noto Serif SC 子集；构建时按 `apps.json` 用到的字符自动下载并随 PWA 预缓存 |
-| 纸质背景 | 网格线间距随缩放按 2 的幂切换，保证任意倍率下保持清晰且不产生摩尔纹 |
-| 主题 | 浅色为米白纸面 + 蓝灰网格；暗色为近黑底色 + 荧光青网格与紫粉氛围光 |
-| PWA | 构建期生成带内容版本号的 Service Worker；导航网络优先并回退离线入口，静态资源缓存优先 |
-| 子路径部署 | HTML 使用 `%BASE_URL%` 注入；manifest 使用相对路径；Service Worker 以自身 scope 解析资源 |
+| 状态栏 | 无背景色，直接浮在壁纸上；空桌面左侧显示 `Lollipop`，打开 App 后显示 Logo + 加粗 App 名称 + 向右箭头 |
+| 状态栏右侧 | 顺序固定为：主题 - 日期 - 时间；空桌面隐藏时间，保留主题与日期 |
+| 响应式隐藏 | 日期 → 时间 → Logo → App 名称依次隐藏；主题按钮始终保留 |
+| 空桌面 | 大号 `(oo)y` 机器人沿用眨眼、发呆与视线跟随；下方显示实时时间 |
+| island 窗口 | 固定填满中间安全区，四周留边，圆角、毛玻璃与阴影，不贴状态栏和 Dock |
+| iframe 驻留 | 最多 5 个，LRU 淘汰非当前项；当前 App 永不淘汰；关闭即销毁 iframe |
+| 驻留短横 | 贴住 Dock 底部内侧的 7×3 半透明圆头短横：不占布局空间，当前项较亮，驻留项较暗，被回收或退出后隐藏 |
+| 隐藏 iframe | 使用 `visibility` / `opacity` 保持原尺寸，并配合 `content-visibility: hidden` 跳过隐藏帧渲染 |
+| Dock 材质 | 半透明底色 + SVG 杂色贴图模拟毛玻璃，不使用 `backdrop-filter`，避免持续 GPU 模糊开销 |
+| 启动台材质 | 变暗遮罩 + 半透明杂色贴图对话框，不使用高斯模糊 |
+| 悬浮放大 | 根据指针到各图标的距离连续计算缩放，邻近图标平滑过渡，而非单图标离散跳变 |
+| 刷新恢复 | 只恢复上次打开的 App；其他驻留 iframe 不强行恢复 |
+| 启动台 | 居中大对话框、Grid 不分页、超出滚动；`Esc`、点击空白或再次点击按钮关闭 |
+| 不可嵌入 App | 构建期检查响应头；标记为不可嵌入时，点击 Dock/启动台直接当前页面跳转 |
+| 主题 | 浅色为米白纸面 + 柔和晨光；暗色为近黑桌面 + 荧光青网格与紫粉氛围光 |
 
-### 图标解析顺序
+### iframe 可嵌入检测
 
-`vite-plugins/app-icons.js` 在每次构建（包括 GitHub Actions）时执行，顺序为：
+`vite-plugins/app-icons.js` 在抓取图标的同时读取页面响应头：
 
-1. Web App Manifest 中 `purpose` 包含 `maskable` 的图标
-2. `<link rel="apple-touch-icon">`（平台会对该图标做遮罩裁切，按 maskable 处理）
-3. Web App Manifest 中的普通图标
-4. `<link rel="icon">`
-5. 站点根路径的 `/favicon.ico`
-6. 全部失败时，由前端降级为 `apps.json` 中的 `emoji`，再降级为名称首字
+- `X-Frame-Options: DENY` → 不可嵌入
+- `Content-Security-Policy` 中 `frame-ancestors 'none'` → 不可嵌入
+- `frame-ancestors` 仅允许特定来源且不包含 `*` / `'self'` → 不可嵌入
+- 页面不可达时默认按可嵌入处理，由运行时加载失败兜底
+- `apps.json` 可用 `iframe: false` 手动覆盖
 
-小图以内联 data URI 进入产物，大图由 Vite 输出为带哈希的静态资源。网络异常或站点不可达不会中断构建。
+当前 25 个 App 均允许 iframe 嵌入。`m.looly.top` 为跨子域，浏览器可能限制第三方 Cookie；状态栏箭头与窗口兜底按钮仍可在新页面打开。
+
+### PWA 缓存策略
+
+- 门户外壳、Dock、窗口框架、图标、字体与 `/api/apps.json` 在构建期预缓存。
+- 门户根路径导航使用网络优先，离线回退到门户 `index.html`。
+- iframe 里的同源 App 导航不再回退到门户首页，而是按自身 URL 进入运行时缓存；离线时回退到同一 URL 的缓存。
+- 同源 App 资源使用缓存优先并后台更新；运行时缓存限制 160 条，超出时清理最旧条目。
+- 如果 App 自己注册了子路径 Service Worker，会优先接管自己的页面与缓存，门户 SW 不抢占。
+- 跨域 App（如 `m.looly.top`）由自身 SW / HTTP 缓存处理，门户 SW 不拦截。
+- 同源 iframe 保留 `allow-same-origin`，确保 Service Worker、缓存、Cookie 与 localStorage 正常工作。
 
 ## 🔄 只改 apps.json 的发布流程
 
@@ -89,10 +98,10 @@
 GitHub Actions 会执行 `npm ci && npm run build`，期间自动完成：
 
 - 抓取每个应用站点的 maskable 图标或 favicon
+- 检查每个站点是否允许 iframe 嵌入
 - 按应用名称与完整 URL 的字符集下载 Noto Serif SC 字体子集
-- 把图标与字体打包进站点静态资源，并写入 Service Worker 预缓存清单
-- 为新增应用计算画布位置（首次构图与浏览器端本地布局均自动处理）
-- 生成 Service Worker 与 PWA 静态产物
+- 将图标与字体打包为同源静态资源，并写入 Service Worker 预缓存清单
+- 生成 `/api/apps.json`
 
 无需在本地执行构建或图标生成脚本，也不依赖本机图像处理环境。`public/` 中已提交站点自身的固定 PWA 图标，CI 构建时直接复用。
 
@@ -101,7 +110,7 @@ GitHub Actions 会执行 `npm ci && npm run build`，期间自动完成：
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `icon` | string | 手工指定图标地址，覆盖构建期抓取结果 |
-| `iconMaskable` | boolean | 覆盖图标的 maskable 判定，决定是否铺满圆形窗口 |
+| `iframe` | boolean | 手工覆盖 iframe 可嵌入判定；`false` 时点击图标直接当前页面跳转 |
 
 ## 🗂 目录结构
 
@@ -117,37 +126,35 @@ LollipopHome/
 │  └─ pwa-maskable-512x512.png
 ├─ src/
 │  ├─ components/
-│  │  ├─ CanvasBoard.vue      # 全屏画布、世界层、初始布局与手势接入
-│  │  ├─ NotebookPaper.vue    # 方格纸背景与纸质纹理
-│  │  ├─ AppBadge.vue         # 圆形徽章、环形文字与图标降级
-│  │  └─ CornerControls.vue   # 左上 Logo 菜单与右上主题按钮
+│  │  ├─ StatusBar.vue         # 顶部状态栏、主题切换与桌面菜单
+│  │  ├─ DesktopStage.vue      # 空桌面机器人、壁纸与 island iframe 窗口
+│  │  ├─ DockBar.vue           # 底部 Dock、横向滚动、短横与长按/右键菜单
+│  │  ├─ LaunchpadOverlay.vue  # 居中启动台宫格
+│  │  ├─ LollipopFace.vue      # 可复用颜文字机器人
+│  │  └─ AppIcon.vue           # 应用图标与 emoji / 首字降级
 │  ├─ composables/
-│  │  ├─ useAppLayout.js      # 位置、层序、首次排列与本地持久化
-│  │  ├─ useCanvasViewport.js # 坐标转换、锚点缩放与概览适配
-│  │  ├─ useCanvasGestures.js # 平移、双指缩放、长按提起与点击抑制
-│  │  ├─ useApps.js           # 元数据与构建期图标合并
-│  │  ├─ useFace.js           # 字标表情状态机
-│  │  ├─ useGaze.js           # 字标眼神跟随
-│  │  ├─ useTheme.js          # 主题状态与 theme-color 同步
-│  │  └─ useTitleFace.js      # 标签页标题轮播
+│  │  ├─ useDesktop.js         # iframe 驻留池、LRU、恢复与窗口操作
+│  │  ├─ useClock.js           # 状态栏与空桌面时间
+│  │  ├─ useApps.js            # 元数据、图标与可嵌入标记合并
+│  │  ├─ useFace.js            # 字标表情状态机
+│  │  ├─ useGaze.js            # 字标眼神跟随
+│  │  ├─ useTheme.js           # 主题状态与 theme-color 同步
+│  │  └─ useTitleFace.js       # 标签页标题轮播
 │  ├─ data/
-│  │  ├─ canvas.js            # 画布、徽章、手势与存储常量
-│  │  └─ faces.js             # 颜文字词表
+│  │  └─ faces.js              # 颜文字词表
 │  ├─ utils/
-│  │  ├─ layout.js            # 默认网格与新增空位计算
-│  │  ├─ url.js               # 完整 URL 的铭文格式化
-│  │  └─ zOrder.js            # 环形双向链表层序
+│  │  └─ url.js                # 完整 URL 格式化
 │  ├─ App.vue
 │  ├─ main.js
-│  ├─ pwa.js                  # Service Worker 注册
-│  └─ styles.css              # 设计令牌与全局样式
+│  ├─ pwa.js                   # Service Worker 注册
+│  └─ styles.css               # 设计令牌与全局样式
 ├─ vite-plugins/
-│  ├─ app-icons.js            # 构建期抓取 maskable 图标 / favicon
-│  ├─ apps-api.js             # 由 apps.json 生成只读数据接口
-│  ├─ google-fonts.js         # 构建期下载 Google Fonts 子集
-│  └─ pwa.js                  # 构建期生成 Service Worker 与预缓存清单
+│  ├─ app-icons.js             # 构建期抓取图标 + 检查 iframe 可嵌入
+│  ├─ apps-api.js              # 由 apps.json 生成只读数据接口
+│  ├─ google-fonts.js          # 构建期下载 Google Fonts 子集
+│  └─ pwa.js                   # 构建期生成 Service Worker 与缓存策略
 ├─ .github/workflows/deploy.yml
-├─ apps.json                  # 项目清单（唯一需要维护的数据文件）
+├─ apps.json                   # 项目清单（唯一需要维护的数据文件）
 ├─ index.html
 ├─ vite.config.js
 └─ package.json
@@ -209,7 +216,7 @@ GET https://looly.top/api/apps.json
 说明：
 
 - 源数据中缺少 `url` 的条目会被过滤，不会出现在接口结果里。
-- 接口只输出 `apps.json` 已有的三个字段，不返回站点图标：图标是构建期从各站点抓取的结果，可能随时失败并降级为 `emoji`，不适合作为接口契约。
+- 接口只输出 `apps.json` 已有的三个字段，不返回站点图标与 iframe 可嵌入标记：它们属于构建期结果，不适合作为接口契约。
 - 更新时机：修改 `apps.json` 后重新构建并部署，接口内容随之更新；接口没有独立的数据副本，始终与 `apps.json` 同源。
 
 ## 📄 License

@@ -1,24 +1,79 @@
 <script setup>
-import { ref } from 'vue'
-import CornerControls from './components/CornerControls.vue'
-import CanvasBoard from './components/CanvasBoard.vue'
+import { onMounted } from 'vue'
+import StatusBar from './components/StatusBar.vue'
+import DesktopStage from './components/DesktopStage.vue'
+import DockBar from './components/DockBar.vue'
+import LaunchpadOverlay from './components/LaunchpadOverlay.vue'
+import { useApps } from './composables/useApps.js'
+import { useClock } from './composables/useClock.js'
+import { useDesktop } from './composables/useDesktop.js'
 import { useTitleFace } from './composables/useTitleFace.js'
 
-// 标签页标题在品牌名与颜文字之间轮播
 useTitleFace()
 
-const boardRef = ref(null)
+const { apps } = useApps()
+const { time, date } = useClock()
+const {
+  pool,
+  activeId,
+  activeApp,
+  aliveIds,
+  runningCount,
+  launchpadOpen,
+  openApp,
+  closeApp,
+  closeAll,
+  resetDesktop,
+  refreshApp,
+  markLoaded,
+  markError,
+  openInNewTab,
+  toggleLaunchpad,
+  closeLaunchpad,
+  restoreLast
+} = useDesktop(apps)
 
-function handleFitView() {
-  boardRef.value?.fitAll()
-}
-
-function handleResetLayout() {
-  boardRef.value?.resetLayout()
-}
+onMounted(restoreLast)
 </script>
 
 <template>
-  <CanvasBoard ref="boardRef" />
-  <CornerControls @fit-view="handleFitView" @reset-layout="handleResetLayout" />
+  <StatusBar
+    :active-app="activeApp"
+    :time="time"
+    :date="date"
+    :running-count="runningCount"
+    @toggle-launchpad="toggleLaunchpad"
+    @close-all="closeAll"
+    @reset-desktop="resetDesktop"
+  />
+
+  <DesktopStage
+    :active-app="activeApp"
+    :pool="pool"
+    :time="time"
+    @iframe-load="markLoaded"
+    @iframe-error="markError"
+    @retry="refreshApp"
+  />
+
+  <DockBar
+    :apps="apps"
+    :active-id="activeId"
+    :alive-ids="aliveIds"
+    :launchpad-open="launchpadOpen"
+    @select="openApp"
+    @refresh="refreshApp"
+    @close="closeApp"
+    @open-new-tab="openInNewTab"
+    @toggle-launchpad="toggleLaunchpad"
+  />
+
+  <LaunchpadOverlay
+    :open="launchpadOpen"
+    :apps="apps"
+    :alive-ids="aliveIds"
+    :active-id="activeId"
+    @select="openApp"
+    @close="closeLaunchpad"
+  />
 </template>

@@ -2,8 +2,8 @@ import { ref, watch } from 'vue'
 
 const STORAGE_KEY = 'lollipop-theme'
 const THEME_COLORS = {
-  dark: '#04070a',
-  light: '#f1ecde'
+  dark: '#090b10',
+  light: '#f4f0e8'
 }
 
 function getInitial() {

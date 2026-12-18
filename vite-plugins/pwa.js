@@ -35,11 +35,35 @@ async function listPublicFiles(directory, prefix = '') {
 function renderServiceWorker(buildId, precache) {
   return `/* 由 vite-plugins/pwa.js 在构建时自动生成，请勿手工修改。 */
 const CACHE_PREFIX = 'lollipop-home-'
+const RUNTIME_PREFIX = 'lollipop-runtime-'
 const CACHE_NAME = CACHE_PREFIX + ${JSON.stringify(buildId)}
+const RUNTIME_CACHE = RUNTIME_PREFIX + ${JSON.stringify(buildId)}
 const SCOPE = self.registration.scope
 const INDEX_URL = new URL('./index.html', SCOPE).href
+const SCOPE_URL = new URL('./', SCOPE).href
+const SCOPE_PATH = new URL(SCOPE_URL).pathname
+const INDEX_PATH = new URL(INDEX_URL).pathname
+const SCOPE_BARE_PATH = SCOPE_PATH.endsWith('/') ? SCOPE_PATH.slice(0, -1) : SCOPE_PATH
 const PRECACHE = ${JSON.stringify(precache)}
   .map((asset) => new URL(asset, SCOPE).href)
+const PRECACHE_SET = new Set(PRECACHE)
+const RUNTIME_LIMIT = 160
+
+async function putRuntime(request, response) {
+  if (!response || !response.ok || response.status === 206) return
+  if (response.redirected) return
+  if (request.headers.has('range')) return
+  if (PRECACHE_SET.has(request.url)) return
+
+  const cache = await caches.open(RUNTIME_CACHE)
+  await cache.put(request, response)
+  const keys = await cache.keys()
+  if (keys.length > RUNTIME_LIMIT) {
+    await Promise.all(
+      keys.slice(0, keys.length - RUNTIME_LIMIT).map((key) => cache.delete(key))
+    )
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -54,7 +78,10 @@ self.addEventListener('activate', (event) => {
     caches.keys()
       .then((keys) => Promise.all(
         keys
-          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .filter((key) => (
+            (key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME) ||
+            (key.startsWith(RUNTIME_PREFIX) && key !== RUNTIME_CACHE)
+          ))
           .map((key) => caches.delete(key))
       ))
       .then(() => self.clients.claim())
@@ -69,32 +96,62 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return
 
   if (request.mode === 'navigate') {
+    const isPortal = (
+      url.pathname === SCOPE_PATH ||
+      (SCOPE_BARE_PATH && url.pathname === SCOPE_BARE_PATH) ||
+      url.pathname === INDEX_PATH
+    )
+
     event.respondWith(
       fetch(request)
-        .then((response) => {
+        .then(async (response) => {
           if (!response || !response.ok) {
-            return caches.match(INDEX_URL).then((cached) => cached || response)
+            const fallback = isPortal
+              ? await caches.match(INDEX_URL)
+              : await caches.match(request)
+            return fallback || response
           }
-          const copy = response.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put(INDEX_URL, copy))
+
+          if (isPortal) {
+            const copy = response.clone()
+            caches.open(CACHE_NAME).then((cache) => cache.put(INDEX_URL, copy))
+          } else {
+            putRuntime(request, response.clone()).catch(() => {})
+          }
           return response
         })
-        .catch(() => caches.match(INDEX_URL).then((cached) => cached || Response.error()))
+        .catch(async () => {
+          const fallback = isPortal
+            ? await caches.match(INDEX_URL)
+            : await caches.match(request)
+          return fallback || Response.error()
+        })
     )
     return
   }
 
   event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached
-      return fetch(request).then((response) => {
+    (async () => {
+      const cached = await caches.match(request)
+      if (cached) {
+        fetch(request)
+          .then((response) => {
+            if (response && response.ok) return putRuntime(request, response.clone())
+          })
+          .catch(() => {})
+        return cached
+      }
+
+      try {
+        const response = await fetch(request)
         if (response && response.ok) {
-          const copy = response.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
+          putRuntime(request, response.clone()).catch(() => {})
         }
         return response
-      })
-    })
+      } catch {
+        return Response.error()
+      }
+    })()
   )
 })
 `

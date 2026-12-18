@@ -15,7 +15,7 @@ import resolvedIcons from 'virtual:app-icons'
  *   url          必填  点击后打开的地址
  *   emoji        可选  站点取不到图标时的降级图标
  *   icon         可选  手工指定图标地址，覆盖构建期抓取结果
- *   iconMaskable 可选  覆盖图标的 maskable 判定
+ *   iframe       可选  手工覆盖 iframe 可嵌入判定
  *
  * 图标来源的优先级：
  *   1. apps.json 中手工指定的 icon
@@ -23,17 +23,13 @@ import resolvedIcons from 'virtual:app-icons'
  *   3. apps.json 里的 emoji
  *   4. 名称首字
  *
- * 新增应用通常只需要填写 name + url，图标与 maskable 判定由构建流程完成。
+ * 新增应用通常只需要填写 name + url，图标与可嵌入判定由构建流程完成。
  */
 function normalize(id, raw) {
   const resolved = resolvedIcons[id] || null
   const icon = raw.icon || resolved?.src || null
-  const iconMaskable =
-    raw.iconMaskable === undefined
-      ? raw.icon
-        ? true
-        : Boolean(resolved?.maskable)
-      : Boolean(raw.iconMaskable)
+  const embeddable =
+    raw.iframe === undefined ? resolved?.embeddable !== false : Boolean(raw.iframe)
 
   if (import.meta.env.DEV && !icon && !raw.emoji) {
     console.warn(
@@ -46,7 +42,7 @@ function normalize(id, raw) {
     name: raw.name || id,
     url: raw.url,
     icon,
-    iconMaskable,
+    embeddable,
     emoji: raw.emoji || null
   }
 }
