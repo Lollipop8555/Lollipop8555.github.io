@@ -118,5 +118,10 @@
         "name": "星际狂飙",
         "url": "https://looly.top/AstroSprint/",
         "emoji": "✈️"
+    },
+    "PopMic": {
+        "name": "小米麦克风",
+        "url": "https://m.looly.top/PopMic/",
+        "emoji": "🎤"
     }
 }
