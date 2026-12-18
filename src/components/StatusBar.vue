@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useTheme } from '../composables/useTheme.js'
 import LollipopFace from './LollipopFace.vue'
 import CalendarPopover from './CalendarPopover.vue'
+import OverlayCatcher from './OverlayCatcher.vue'
 
 const props = defineProps({
   activeApp: { type: Object, default: null },
@@ -22,37 +23,119 @@ const dateButtonRef = ref(null)
 const menuOpen = ref(false)
 const calendarOpen = ref(false)
 const calendarAnchor = ref({ left: 12, top: 48 })
+let menuCloseTimer = 0
+let calendarCloseTimer = 0
 
-function onExternalPointerDown(event) {
-  const target = event.target
-  if (menuOpen.value && !menuRef.value?.contains(target) && !triggerRef.value?.contains(target)) {
-    menuRef.value?.hidePopover?.()
+const reduced =
+  typeof window !== 'undefined' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function clearMenuTimer() {
+  if (!menuCloseTimer) return
+  clearTimeout(menuCloseTimer)
+  menuCloseTimer = 0
+}
+
+function clearCalendarTimer() {
+  if (!calendarCloseTimer) return
+  clearTimeout(calendarCloseTimer)
+  calendarCloseTimer = 0
+}
+
+function showMenu() {
+  const node = menuRef.value
+  if (!node) return
+  clearMenuTimer()
+  if (!node.matches(':popover-open') && typeof node.showPopover === 'function') {
+    node.showPopover()
+  }
+  void node.offsetWidth
+  node.classList.add('is-visible')
+  menuOpen.value = true
+}
+
+function closeMenu(immediate = false) {
+  const node = menuRef.value
+  if (!node) {
     menuOpen.value = false
+    return
   }
-  if (calendarOpen.value && !calendarRef.value?.contains(target) && !dateButtonRef.value?.contains(target)) {
-    calendarRef.value?.hidePopover?.()
+  clearMenuTimer()
+  node.classList.remove('is-visible')
+  menuOpen.value = false
+
+  const hide = () => {
+    if (node.matches(':popover-open') && typeof node.hidePopover === 'function') {
+      node.hidePopover()
+    }
+  }
+
+  if (immediate || reduced) {
+    hide()
+    return
+  }
+
+  menuCloseTimer = window.setTimeout(() => {
+    menuCloseTimer = 0
+    hide()
+  }, 240)
+}
+
+function showCalendar() {
+  const child = calendarRef.value
+  if (!child) return
+  clearCalendarTimer()
+  measureCalendarAnchor()
+  child.show()
+  calendarOpen.value = true
+}
+
+function closeCalendar(immediate = false) {
+  const child = calendarRef.value
+  clearCalendarTimer()
+  if (!child) {
     calendarOpen.value = false
+    return
   }
+  child.close(immediate || reduced)
+  calendarOpen.value = false
+}
+
+function toggleMenu() {
+  if (menuOpen.value) {
+    closeMenu()
+    return
+  }
+  closeCalendar(true)
+  showMenu()
+}
+
+function toggleCalendar() {
+  if (calendarOpen.value) {
+    closeCalendar()
+    return
+  }
+  closeMenu(true)
+  showCalendar()
 }
 
 function onDocumentKeydown(event) {
   if (event.key !== 'Escape') return
   if (menuOpen.value) closeMenu()
-  if (calendarOpen.value) hidePanels()
+  if (calendarOpen.value) closeCalendar()
 }
 
 function onBackdropPointerDown() {
-  hidePanels()
-  menuOpen.value = false
-  calendarOpen.value = false
+  closeMenu()
+  closeCalendar()
 }
 
 function onMenuToggle(event) {
-  menuOpen.value = event.newState === 'open'
+  if (event.newState === 'closed' && menuOpen.value) menuOpen.value = false
 }
 
 function onCalendarToggle(event) {
-  calendarOpen.value = event.newState === 'open'
+  if (event.newState === 'closed' && calendarOpen.value) calendarOpen.value = false
 }
 
 function measureCalendarAnchor() {
@@ -64,14 +147,9 @@ function measureCalendarAnchor() {
   }
 }
 
-function closeMenu() {
-  menuRef.value?.hidePopover?.()
-  menuOpen.value = false
-}
-
 function hidePanels() {
-  menuRef.value?.hidePopover?.()
-  calendarRef.value?.hidePopover?.()
+  closeMenu(true)
+  closeCalendar(true)
 }
 
 function handleLaunchpad() {
@@ -91,15 +169,14 @@ function handleResetDesktop() {
 }
 
 onMounted(() => {
-  document.addEventListener('pointerdown', onExternalPointerDown, true)
   document.addEventListener('keydown', onDocumentKeydown)
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onExternalPointerDown, true)
+  clearMenuTimer()
+  clearCalendarTimer()
   document.removeEventListener('keydown', onDocumentKeydown)
-  menuRef.value?.hidePopover?.()
-  calendarRef.value?.hidePopover?.()
+  closeMenu(true)
 })
 </script>
 
@@ -115,8 +192,7 @@ onBeforeUnmount(() => {
           aria-haspopup="menu"
           aria-controls="lollipop-desktop-menu"
           :aria-expanded="menuOpen"
-          popovertarget="lollipop-desktop-menu"
-          popovertargetaction="toggle"
+          @click="toggleMenu"
         >
           <LollipopFace :size="8" />
         </button>
@@ -155,8 +231,7 @@ onBeforeUnmount(() => {
         aria-haspopup="menu"
         aria-controls="lollipop-desktop-menu"
         :aria-expanded="menuOpen"
-        popovertarget="lollipop-desktop-menu"
-        popovertargetaction="toggle"
+        @click="toggleMenu"
       >
         Lollipop
       </button>
@@ -188,9 +263,7 @@ onBeforeUnmount(() => {
         aria-haspopup="dialog"
         aria-controls="lollipop-calendar"
         :aria-expanded="calendarOpen"
-        popovertarget="lollipop-calendar"
-        popovertargetaction="toggle"
-        @pointerdown="measureCalendarAnchor"
+        @click="toggleCalendar"
       >
         {{ date }}
       </button>
@@ -203,7 +276,7 @@ onBeforeUnmount(() => {
       class="status__menu"
       role="menu"
       aria-label="桌面菜单"
-      popover="auto"
+      popover="manual"
       @toggle="onMenuToggle"
     >
       <button class="status__menu-item" type="button" role="menuitem" @click="handleLaunchpad">
@@ -251,14 +324,10 @@ onBeforeUnmount(() => {
     />
   </header>
 
-  <Teleport to="body">
-    <div
-      v-if="menuOpen || calendarOpen"
-      class="status__backdrop"
-      aria-hidden="true"
-      @pointerdown.prevent="onBackdropPointerDown"
-    />
-  </Teleport>
+  <OverlayCatcher
+    :active="menuOpen || calendarOpen"
+    @dismiss="onBackdropPointerDown"
+  />
 </template>
 
 <style scoped>
@@ -443,15 +512,16 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-menu);
   backdrop-filter: blur(26px) saturate(180%);
   -webkit-backdrop-filter: blur(26px) saturate(180%);
+  opacity: 0;
+  transform: translateY(-14px);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 220ms var(--ease-out);
 }
 
-.status__backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-backdrop);
-  background: transparent;
-  touch-action: none;
-  cursor: default;
+.status__menu.is-visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .status__menu-item {

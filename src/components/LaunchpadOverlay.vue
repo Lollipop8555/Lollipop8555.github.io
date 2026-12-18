@@ -11,20 +11,44 @@ const props = defineProps({
 const emit = defineEmits(['select', 'open-change'])
 
 const rootRef = ref(null)
+const dialogRef = ref(null)
 
 const isAlive = (id) => Boolean(props.aliveIds?.has?.(id))
 
 function close() {
   const node = rootRef.value
-  if (node && typeof node.hidePopover === 'function' && node.matches(':popover-open')) {
-    node.hidePopover()
+  if (node) {
+    node.classList.remove('is-visible')
+    const hide = () => {
+      if (node.matches(':popover-open') && typeof node.hidePopover === 'function') {
+        node.hidePopover()
+      }
+      emit('open-change', false)
+    }
+    if (reduced) {
+      hide()
+    } else {
+      window.setTimeout(() => {
+        hide()
+      }, 240)
+    }
     return
   }
   emit('open-change', false)
 }
 
 function onToggle(event) {
-  emit('open-change', event.newState === 'open')
+  const open = event.newState === 'open'
+  emit('open-change', open)
+  if (open) {
+    const node = rootRef.value
+    requestAnimationFrame(() => {
+      node?.classList.add('is-visible')
+      dialogRef.value?.focus?.()
+    })
+  } else {
+    rootRef.value?.classList.remove('is-visible')
+  }
 }
 
 function onBackdropPointerDown(event) {
@@ -35,6 +59,10 @@ function select(app) {
   emit('select', app)
   close()
 }
+
+const reduced =
+  typeof window !== 'undefined' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches
 </script>
 
 <template>
@@ -47,7 +75,14 @@ function select(app) {
     @toggle="onToggle"
     @pointerdown="onBackdropPointerDown"
   >
-    <section class="launchpad__dialog" role="dialog" aria-modal="true" aria-label="启动台">
+    <section
+      ref="dialogRef"
+      class="launchpad__dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label="启动台"
+      tabindex="-1"
+    >
       <header class="launchpad__header">
         <h2 class="launchpad__title">启动台</h2>
         <button class="launchpad__close" type="button" aria-label="关闭启动台" @click="close">
@@ -82,6 +117,7 @@ function select(app) {
       </div>
     </section>
   </div>
+
 </template>
 
 <style scoped>
@@ -102,6 +138,16 @@ function select(app) {
     calc(var(--dock-height) + env(safe-area-inset-bottom, 0px) + 16px);
   background: var(--overlay-bg);
   color: var(--text-primary);
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 220ms var(--ease-out);
+}
+
+.launchpad.is-visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .launchpad:not(:popover-open) {
@@ -320,6 +366,10 @@ function select(app) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .launchpad {
+    transition: none;
+  }
+
   .launchpad__close,
   .launchpad__item,
   .launchpad__icon,

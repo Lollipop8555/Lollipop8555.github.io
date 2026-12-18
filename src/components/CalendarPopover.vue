@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { buildMonthCalendar, shiftMonth } from '../utils/calendar.js'
 
 const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
@@ -20,6 +20,7 @@ const props = defineProps({
 })
 
 const current = new Date()
+const rootRef = ref(null)
 const cursor = ref({
   year: current.getFullYear(),
   month: current.getMonth() + 1
@@ -33,6 +34,66 @@ const anchorStyle = computed(() => ({
   left: `${props.anchorLeft}px`,
   top: `${props.anchorTop}px`
 }))
+
+let closeTimer = 0
+
+const reduced =
+  typeof window !== 'undefined' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function clearTimer() {
+  if (!closeTimer) return
+  clearTimeout(closeTimer)
+  closeTimer = 0
+}
+
+function show() {
+  const node = rootRef.value
+  if (!node) return
+  clearTimer()
+  if (!node.matches(':popover-open') && typeof node.showPopover === 'function') {
+    node.showPopover()
+  }
+  void node.offsetWidth
+  node.classList.add('is-visible')
+}
+
+function close(immediate = false) {
+  const node = rootRef.value
+  if (!node) return
+  clearTimer()
+  node.classList.remove('is-visible')
+
+  const hide = () => {
+    if (node.matches(':popover-open') && typeof node.hidePopover === 'function') {
+      node.hidePopover()
+    }
+  }
+
+  if (immediate || reduced) {
+    hide()
+    return
+  }
+
+  closeTimer = window.setTimeout(() => {
+    closeTimer = 0
+    hide()
+  }, 240)
+}
+
+function contains(node) {
+  return Boolean(rootRef.value?.contains(node))
+}
+
+onBeforeUnmount(() => {
+  clearTimer()
+  const node = rootRef.value
+  if (node?.matches(':popover-open') && typeof node.hidePopover === 'function') {
+    node.hidePopover()
+  }
+})
+
+defineExpose({ show, close, contains })
 
 function goMonth(delta) {
   cursor.value = shiftMonth(cursor.value.year, cursor.value.month, delta)
@@ -68,11 +129,12 @@ function dotCoords(rows) {
 
 <template>
   <section
+    ref="rootRef"
     class="calendar"
     role="dialog"
     aria-label="日历"
     id="lollipop-calendar"
-    popover="auto"
+    popover="manual"
     tabindex="-1"
     :style="anchorStyle"
   >
@@ -190,6 +252,16 @@ function dotCoords(rows) {
   overflow: hidden;
   font-size: 12px;
   color: var(--text-primary);
+  opacity: 0;
+  transform: translateY(-14px);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 220ms var(--ease-out);
+}
+
+.calendar.is-visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .calendar__watermark {
@@ -352,6 +424,10 @@ function dotCoords(rows) {
 @media (prefers-reduced-motion: reduce) {
   .calendar__nav,
   .calendar__day-num {
+    transition: none;
+  }
+
+  .calendar {
     transition: none;
   }
 }

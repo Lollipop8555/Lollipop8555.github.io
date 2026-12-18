@@ -1,6 +1,7 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
+import OverlayCatcher from './OverlayCatcher.vue'
 
 const props = defineProps({
   apps: { type: Array, required: true },
@@ -37,41 +38,48 @@ const isAlive = (id) => Boolean(props.aliveIds?.has?.(id))
 const menuAlive = computed(() => Boolean(menu.app && isAlive(menu.app.id)))
 let syncingMenu = false
 
-watch(
-  () => menu.open,
-  async (open) => {
-    const node = menuRef.value
-    if (!node) return
-    if (!open) {
-      syncingMenu = true
-      try {
-        if (typeof node.hidePopover === 'function' && node.matches(':popover-open')) {
-          node.hidePopover()
-        }
-      } catch {
-        // 忽略重复关闭
-      } finally {
-        syncingMenu = false
-      }
-      return
-    }
+function showMenu() {
+  const node = menuRef.value
+  if (!node) return
+  node.style.left = `${menu.x}px`
+  node.style.top = `${menu.y}px`
+  node.style.right = 'auto'
+  node.style.bottom = 'auto'
+  node.classList.remove('is-visible')
+  if (typeof node.showPopover === 'function') {
     syncingMenu = true
-    await nextTick()
     try {
-      if (typeof node.showPopover !== 'function') {
-        node.removeAttribute('popover')
-      } else {
-        node.style.left = `${menu.x}px`
-        node.style.top = `${menu.y}px`
-        node.style.right = 'auto'
-        node.style.bottom = 'auto'
-        if (!node.matches(':popover-open')) node.showPopover()
-      }
+      if (!node.matches(':popover-open')) node.showPopover()
     } finally {
       syncingMenu = false
     }
+  } else {
+    node.removeAttribute('popover')
   }
-)
+  void node.offsetWidth
+  node.classList.add('is-visible')
+}
+
+function hideMenu(immediate = false) {
+  const node = menuRef.value
+  if (!node) {
+    menu.open = false
+    return
+  }
+  node.classList.remove('is-visible')
+  menu.open = false
+  const hide = () => {
+    if (node.matches(':popover-open') && typeof node.hidePopover === 'function') {
+      syncingMenu = true
+      try { node.hidePopover() } finally { syncingMenu = false }
+    }
+  }
+  if (immediate) {
+    hide()
+    return
+  }
+  window.setTimeout(hide, 180)
+}
 
 function clearPress() {
   if (pressTimer) {
@@ -111,16 +119,17 @@ function openMenu(app, clientX, clientY) {
   menu.x = Math.min(Math.max(10, anchorX - width / 2), window.innerWidth - width - 10)
   menu.y = Math.max(10, anchorY - height - 12)
   menu.open = true
+  showMenu()
 }
 
 function closeMenu() {
-  menu.open = false
+  hideMenu()
 }
 
 function onMenuToggle(event) {
   if (syncingMenu) return
   if (event.newState === 'closed' && menu.open) {
-    closeMenu()
+    menu.open = false
   }
 }
 
@@ -255,7 +264,7 @@ function onScrollerScroll() {
 }
 
 function onWindowResize() {
-  closeMenu()
+  hideMenu(true)
   hideTooltip()
   if (magnifying.value) {
     measureItems()
@@ -263,11 +272,16 @@ function onWindowResize() {
   }
 }
 
+function onDocumentKeydown(event) {
+  if (event.key === 'Escape' && menu.open) hideMenu()
+}
+
 onMounted(() => {
   window.addEventListener('pointermove', onWindowPointerMove, { passive: true })
   window.addEventListener('pointerup', onWindowPointerEnd)
   window.addEventListener('pointercancel', onWindowPointerEnd)
   window.addEventListener('resize', onWindowResize, { passive: true })
+  document.addEventListener('keydown', onDocumentKeydown)
 
   const scroller = scrollerRef.value
   if (scroller) {
@@ -282,6 +296,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerup', onWindowPointerEnd)
   window.removeEventListener('pointercancel', onWindowPointerEnd)
   window.removeEventListener('resize', onWindowResize)
+  document.removeEventListener('keydown', onDocumentKeydown)
 
   const scroller = scrollerRef.value
   if (scroller) {
@@ -366,16 +381,15 @@ onBeforeUnmount(() => {
     </div>
   </nav>
 
-  <Transition name="dock-menu">
-    <div
-      v-if="menu.open && menu.app"
-      ref="menuRef"
-      class="dock__menu"
-      role="menu"
-      popover="auto"
-      tabindex="-1"
-      @toggle="onMenuToggle"
-    >
+  <div
+    v-show="menu.open && menu.app"
+    ref="menuRef"
+    class="dock__menu"
+    role="menu"
+    popover="manual"
+    tabindex="-1"
+    @toggle="onMenuToggle"
+  >
       <button class="dock__menu-item" type="button" role="menuitem" @click="handleOpenNewTab">
         <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4.5 11.5 11.5 4.5M5.5 4.5h6v6" />
@@ -403,8 +417,9 @@ onBeforeUnmount(() => {
         </svg>
         <span>退出</span>
       </button>
-    </div>
-  </Transition>
+  </div>
+
+  <OverlayCatcher :active="menu.open" @dismiss="closeMenu" />
 
   <Transition name="dock-tip">
     <div
@@ -607,6 +622,16 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-menu);
   backdrop-filter: blur(26px) saturate(180%);
   -webkit-backdrop-filter: blur(26px) saturate(180%);
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 220ms var(--ease-out);
+}
+
+.dock__menu.is-visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .dock__menu-item {
@@ -659,19 +684,11 @@ onBeforeUnmount(() => {
   transform: translate(-50%, -100%);
 }
 
-.dock-menu-enter-active,
-.dock-menu-leave-active,
 .dock-tip-enter-active,
 .dock-tip-leave-active {
   transition:
     opacity 140ms var(--ease-out),
     transform 160ms var(--ease-out);
-}
-
-.dock-menu-enter-from,
-.dock-menu-leave-to {
-  opacity: 0;
-  transform: translateY(5px) scale(0.98);
 }
 
 .dock-tip-enter-from,

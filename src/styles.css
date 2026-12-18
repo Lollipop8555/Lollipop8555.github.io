@@ -63,7 +63,7 @@
   --glass-noise-opacity: 0.16;
   --glass-noise-blend: soft-light;
   --window-bg: rgba(15, 17, 23, 0.82);
-  --launchpad-bg: rgba(24, 26, 34, 0.86);
+  --launchpad-bg: #181a22;
   --overlay-bg: rgba(0, 0, 0, 0.46);
   --calendar-bg: #181b22;
   --calendar-watermark: rgba(255, 255, 255, 0.055);
@@ -128,7 +128,7 @@
   --glass-noise-opacity: 0.07;
   --glass-noise-blend: multiply;
   --window-bg: rgba(255, 253, 248, 0.82);
-  --launchpad-bg: rgba(255, 253, 248, 0.82);
+  --launchpad-bg: #fffdf8;
   --overlay-bg: rgba(28, 24, 18, 0.28);
   --calendar-bg: #fffcf6;
   --calendar-watermark: rgba(34, 28, 20, 0.055);
